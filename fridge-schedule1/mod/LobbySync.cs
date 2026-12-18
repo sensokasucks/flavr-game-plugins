@@ -62,6 +62,7 @@ namespace FridgeSchedule1
         private readonly List<object[]> _pops = new List<object[]>();   // fs1.pop rows, oldest first
         private long _popNo;
         private readonly Dictionary<ulong, long> _handled = new Dictionary<ulong, long>();   // member -> last request no.
+        private readonly Dictionary<ulong, string> _badRequests = new Dictionary<ulong, string>();   // member -> last unreadable value (HostTick warns once per value)
         private readonly Dictionary<ulong, List<object[]>> _results = new Dictionary<ulong, List<object[]>>();
         // client
         private string _gotNames, _gotBoard, _gotCrew, _gotPops;
@@ -204,8 +205,26 @@ namespace FridgeSchedule1
                 if (member.m_SteamID == me)
                     continue;
                 var raw = SteamMatchmaking.GetLobbyMemberData(lobby, member, KeyRequests);
-                if (!string.IsNullOrEmpty(raw))
+                if (string.IsNullOrEmpty(raw))
+                    continue;
+                // Each guest is guarded on their own: one guest's broken or junk requests
+                // (bad JSON, wrong types) used to throw out of HostTick, so every second the
+                // results, crew and pop-ups below were never sent to anybody (helper scan
+                // 2026-12-17). Now that guest is skipped and the warning is written once per
+                // new value (_badRequests), not every second.
+                try
+                {
                     HandleRequests(member.m_SteamID, raw);
+                    _badRequests.Remove(member.m_SteamID);
+                }
+                catch (Exception ex)
+                {
+                    if (!_badRequests.TryGetValue(member.m_SteamID, out var seen) || seen != raw)
+                    {
+                        _badRequests[member.m_SteamID] = raw;
+                        _log.Warning($"co-op: skipped unreadable requests from player {member.m_SteamID}: {ex.Message}");
+                    }
+                }
             }
 
             var results = JsonSerializer.Serialize(_results.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value));
@@ -502,6 +521,6 @@ namespace FridgeSchedule1
             o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
         private static long Num(JsonElement o, string k) =>
-            o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : 0;
+            o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;   // 1.5 or 1e30 from a guest -> 0, never an exception
     }
 }

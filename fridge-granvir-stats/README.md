@@ -14,7 +14,7 @@ Default URL: `http://127.0.0.1:3855`
 
 - `GET /stats` — JSON snapshot
 - `GET /health` / `GET /ping` — liveness
-- `POST /command` — host-only actions (stub until game types are hooked)
+- `POST /command` — host-only actions (stub until game types are hooked). Only Stream Core on this PC may call it: Host 127.0.0.1/localhost, no browser `Origin`, header `X-Fridge-Core: 1` (else 403)
 - Overlay pages: `/overlay.html`, `/health.html`, `/heat.html`, `/campaign.html`, `/squad.html`
 
 ## Co-op rules

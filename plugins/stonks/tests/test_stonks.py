@@ -165,6 +165,39 @@ class PluginTests(unittest.TestCase):
 
         asyncio.run(go())
 
+    def test_selling_in_tiny_lots_mints_nothing(self):
+        """Helper scan 2026-12-17: !sell rounded each lot's points to nearest, so selling
+        0.002 shares at 300 (worth 0.6 pts) paid 1 point a lot. Points now round down."""
+        async def go():
+            store = Store(self.root / "data" / "stream_core.db", {"enabled": True})
+            mgr = self.manager(store)
+            await mgr.start_enabled()
+            stonks = mgr.games["stonks"]
+            stonks.tape.upsert(symbol="PRICY", name="Pricy", book="core", price=300, base_price=300)
+            viewer = ChatUser(platform=Platform.KICK, id="v2", username="seller")
+            uid = await store.get_or_create_user("kick", "v2", "seller", "seller")
+            await store.adjust_points(uid, 10)
+
+            def req(text, special):
+                return ExecuteRequest(command_name=text.split()[0][1:], template="", args=text.split()[1:],
+                                      special=special, user=viewer, platform=Platform.KICK,
+                                      original_message=text)
+
+            await stonks.execute(req("!buy PRICY 10", "market_buy"))
+            for _ in range(40):
+                if not await stonks.holdings.for_user(uid):
+                    break
+                await stonks.execute(req("!sell PRICY 0.002", "market_sell"))
+            await stonks.execute(req("!sell PRICY all", "market_sell"))
+            # buying moves the price up a little, but tiny lots must not turn 10 points into more
+            self.assertLessEqual((await store.get_user(uid))["points"], 10)
+            # "inf" is a polite no, not an error
+            out = await stonks.execute(req("!buy PRICY inf", "market_buy"))
+            self.assertIn("must be a number", out["reply"])
+            await mgr.stop_all()
+
+        asyncio.run(go())
+
     def test_routes(self):
         import httpx
 
