@@ -319,12 +319,19 @@ class MinecraftIntegration(BasePlugin):
                 if consume:
                     orders.append({"id": dev["id"], "generateRf": 0, "consume": consume})
                     chest_work += work
+        # orders_ok: the server mod took the orders (HTTP 200). Chest points below are paid
+        # only then: if the post fails the mod never removes the items, so paying for them
+        # would hand out points for nothing (helper scan 2026-12-17).
+        orders_ok = False
         if orders:
             try:
-                await self._client.post(
+                r = await self._client.post(
                     f"{self.server_url}/api/devices/control",
                     json={"orders": orders},
                 )
+                orders_ok = r.status_code == 200
+                if not orders_ok:
+                    log.warning("minecraft device control answered HTTP %s", r.status_code)
             except Exception:
                 log.warning("minecraft device control failed", exc_info=True)
         # Running machines cost the tickers: power_drain_bps basis points (default 80;
@@ -340,7 +347,7 @@ class MinecraftIntegration(BasePlugin):
                         if inst:
                             log.info("MC market drain %s %.2f%% → %.2f",
                                      sym, frac * 100.0, inst.get("price"))
-        if chest_work > 0:
+        if chest_work > 0 and orders_ok:
             min_xp = float(cfg.get("chest_min_xp", 1) or 1)
             rate_pts = float(cfg.get("chest_points_per_xp", 1) or 1)
             if chest_work >= min_xp and rate_pts > 0:
@@ -393,8 +400,9 @@ class MinecraftIntegration(BasePlugin):
 
         Dividend Vault: pendingRf / vault_rf_per_point points once vault_min_rf is reached.
         Dividend Chest: pendingXp * chest_points_per_xp points once chest_min_xp is reached.
-        Both capped at hourly_cap_points per flush. Only the work actually paid is
-        acknowledged back (POST /api/market/ack), so the remainder stays pending.
+        Both capped at hourly_cap_points per flush. Only the work about to be paid is
+        acknowledged (POST /api/market/ack), so the remainder stays pending; points are paid
+        only after the mod answers that ack with HTTP 200, so a failed ack can't pay twice.
         """
         if not self._client:
             return
@@ -418,49 +426,58 @@ class MinecraftIntegration(BasePlugin):
                 vault_sym = self._symbol_list()[0]
             if not self._market.quote(chest_sym):
                 chest_sym = self._symbol_list()[0]
+        # Work out what to pay first, acknowledge it, and pay only once the mod has taken
+        # the acknowledgement (HTTP 200). The old order (pay, then ack, ignore ack errors)
+        # paid the same work twice when the ack failed: the work stayed pending and the next
+        # flush paid it again (helper scan 2026-12-17). If the ack got through but its
+        # answer was lost we pay nothing for that work: under-paying once beats paying twice.
+        cap = int(cfg.get("hourly_cap_points") or 500)
+        rf_points = 0
         ack_rf = 0.0
-        ack_xp = 0.0
-
         min_rf = float(cfg.get("vault_min_rf", 1000) or 1000)
         rf_per = float(cfg.get("vault_rf_per_point", 200) or 200)
         if pending_rf >= min_rf and rf_per > 0:
-            points = int(pending_rf / rf_per)
-            cap = int(cfg.get("hourly_cap_points") or 500)
-            points = max(0, min(points, cap))
-            if points > 0:
-                await self._pay(
-                    symbol=vault_sym,
-                    work=pending_rf,
-                    unit="rf",
-                    points=points,
-                    reason="mc-vault",
-                )
-                ack_rf = points * rf_per
+            rf_points = max(0, min(int(pending_rf / rf_per), cap))
+            ack_rf = rf_points * rf_per
 
+        xp_points = 0
+        ack_xp = 0.0
         min_xp = float(cfg.get("chest_min_xp", 1) or 1)
         xp_rate = float(cfg.get("chest_points_per_xp", 1) or 1)
         if pending_xp >= min_xp and xp_rate > 0:
-            points = int(pending_xp * xp_rate)
-            cap = int(cfg.get("hourly_cap_points") or 500)
-            points = max(0, min(points, cap))
-            if points > 0:
-                await self._pay(
-                    symbol=chest_sym,
-                    work=pending_xp,
-                    unit="xp",
-                    points=points,
-                    reason="mc-chest",
-                )
-                ack_xp = points / xp_rate if xp_rate else pending_xp
+            xp_points = max(0, min(int(pending_xp * xp_rate), cap))
+            ack_xp = xp_points / xp_rate
 
-        if ack_rf > 0 or ack_xp > 0:
-            try:
-                await self._client.post(
-                    f"{self.server_url}/api/market/ack",
-                    json={"rf": ack_rf, "xp": ack_xp},
-                )
-            except Exception:
-                pass
+        if ack_rf <= 0 and ack_xp <= 0:
+            return
+        try:
+            r = await self._client.post(
+                f"{self.server_url}/api/market/ack",
+                json={"rf": ack_rf, "xp": ack_xp},
+            )
+        except Exception:
+            log.warning("minecraft vault ack failed; paying nothing this flush", exc_info=True)
+            return
+        if r.status_code != 200:
+            log.warning("minecraft vault ack answered HTTP %s; paying nothing this flush", r.status_code)
+            return
+
+        if rf_points > 0:
+            await self._pay(
+                symbol=vault_sym,
+                work=pending_rf,
+                unit="rf",
+                points=rf_points,
+                reason="mc-vault",
+            )
+        if xp_points > 0:
+            await self._pay(
+                symbol=chest_sym,
+                work=pending_xp,
+                unit="xp",
+                points=xp_points,
+                reason="mc-chest",
+            )
 
     async def _pay(self, *, symbol: str, work: float, unit: str, points: int, reason: str) -> dict:
         """Pay ``points`` to the holders of ``symbol`` and bump its price by dividend_price_bump.

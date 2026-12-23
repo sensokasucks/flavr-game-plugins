@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import shutil
 import time
 from typing import Any, Optional
@@ -175,7 +176,7 @@ class GamerStonks(BasePlugin):
                 return "Usage: !buy SYMBOL POINTS"
             try:
                 spend = int(float(parts[2]))
-            except ValueError:
+            except (ValueError, OverflowError):  # OverflowError: "inf"; int() of "nan" is ValueError
                 return "Points must be a number."
             if spend <= 0:
                 return "Spend at least 1 point."
@@ -184,7 +185,9 @@ class GamerStonks(BasePlugin):
             if not bought:
                 return f"@{name}: need {spend} points, have {bal}."
             shares = spend / price
-            nxt = await hold.adjust(uid, symbol, int(round(shares * 1000)))
+            # Shares are kept in thousandths (milli_shares). Round DOWN, never up, so a buy
+            # can never hold more than the points paid for (pairs with the sell rounding below).
+            nxt = await hold.adjust(uid, symbol, math.floor(shares * 1000))
             tape.apply_trade_impact(symbol, spend, side="buy")
             return f"@{name}: bought {shares:.3f} {symbol} @ {price:.2f} ({nxt / 1000:.3f} sh)"
         raw = parts[2] if len(parts) > 2 else "all"
@@ -196,10 +199,13 @@ class GamerStonks(BasePlugin):
         else:
             try:
                 sell_milli = int(round(float(raw) * 1000))
-            except ValueError:
+            except (ValueError, OverflowError):  # OverflowError: "inf"
                 return "Qty must be a number or all."
         sell_milli = max(0, min(have, sell_milli))
-        credit = int(round((sell_milli / 1000.0) * price))
+        # Round the points paid DOWN. Rounding to nearest let a chatter sell in tiny lots
+        # (each worth 0.5..0.99 points) and get 1 point per lot: 1 point could become 2
+        # (helper scan 2026-12-17). A lot worth under 1 point now pays 0 and is still sold.
+        credit = math.floor((sell_milli / 1000.0) * price)
         await hold.adjust(uid, symbol, -sell_milli)
         if credit:
             await store.adjust_points(uid, credit, f"sell {symbol}", "market")

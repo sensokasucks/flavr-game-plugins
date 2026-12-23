@@ -89,6 +89,15 @@ namespace FridgeGranvirStats
 
             if (req.HttpMethod == "POST" && path == "/command")
             {
+                // Web-page guard, the same rule as the Minecraft mods' rejectUntrusted: writes are
+                // taken only from Stream Core on this PC. Core's http plugin runner
+                // (flavr-leftovers core/plugin_api.py) sends X-Fridge-Core: 1; a web page can't
+                // send that header (CORS allows only Content-Type) and always sends an Origin.
+                // Harmless while /command is a stub, but it must be in place before the first
+                // real host command lands (helper scan 2026-12-17).
+                if (RejectUntrusted(ctx))
+                    return;
+
                 var hostOnly = Plugin.Instance != null && Plugin.Instance.HostOnlyWrites.Value;
                 var isHost = GameProbe.GuessIsHost();
                 if (hostOnly && !isHost)
@@ -133,6 +142,41 @@ namespace FridgeGranvirStats
             }
 
             Write(ctx, 404, "text/plain", "not found");
+        }
+
+        /// <summary>
+        /// True (and a 403 already sent) unless the request came from Stream Core on this PC:
+        /// Host must be 127.0.0.1 / localhost / [::1] (stops DNS-rebinding pages), no Origin
+        /// header (browsers add one to every cross-site POST) and X-Fridge-Core: 1.
+        /// Called from Handle for POST /command. Keep in step with rejectUntrusted in
+        /// fridge-minecraft (FridgeServerMod.java / FridgeNeoMod.java).
+        /// </summary>
+        private bool RejectUntrusted(HttpListenerContext ctx)
+        {
+            var h = ctx.Request.Headers;
+            var host = (h["Host"] ?? "").Trim().ToLowerInvariant();
+            var name = host;
+            if (name.StartsWith("["))
+            {
+                var end = name.IndexOf(']');
+                if (end > 0) name = name.Substring(0, end + 1);
+            }
+            else
+            {
+                var colon = name.IndexOf(':');
+                if (colon >= 0) name = name.Substring(0, colon);
+            }
+            var loopback = name == "127.0.0.1" || name == "localhost" || name == "[::1]";
+            var origin = h["Origin"];
+            if (loopback && origin == null && h["X-Fridge-Core"] == "1")
+                return false;
+            _log.LogWarning($"Refused {ctx.Request.HttpMethod} {ctx.Request.Url.AbsolutePath} (host={host}, origin={origin}) - only Stream Core may call this");
+            WriteJson(ctx, 403, SimpleJson.Serialize(new Dictionary<string, object>
+            {
+                ["success"] = false,
+                ["error"] = "forbidden",
+            }));
+            return true;
         }
 
         private static void AddCors(HttpListenerResponse res)
