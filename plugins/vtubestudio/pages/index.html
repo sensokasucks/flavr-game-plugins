@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<!-- VTube Studio page, shown in a frame inside the Stream Core dashboard (Setup › Stream look ›
+     VTube Studio; plugin.json "pages" nav "Overlays" = that group). Script: vts.js, styles: vts.css.
+     Data: ../routes.py (/api/vtubestudio/*). The Live controls card is card.html. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VTube Studio</title>
+  <link rel="stylesheet" href="/admin/admin.css" />
+  <link rel="stylesheet" href="vts.css" />
+  <script src="/admin/plugin-page.js"></script>
+</head>
+<body>
+<main>
+  <p class="tab-intro">
+    Make your VTube Studio model react to chat and alerts from <strong>every</strong> platform Stream Core
+    listens to (Twitch, YouTube, Kick). Each rule says what sets it off and what the model does.
+  </p>
+
+  <!-- Connection: one line saying what's going on, and only the button that helps right now -->
+  <div class="vts-conn" id="conn" role="status" aria-live="polite">
+    <span class="vts-dot" id="conn-dot" aria-hidden="true"></span>
+    <span id="conn-text">Loading…</span>
+    <button type="button" id="ask" hidden>Ask VTube Studio again</button>
+  </div>
+  <details class="vts-help" id="first-time" hidden>
+    <summary>First time? How to connect</summary>
+    <ol>
+      <li>Open VTube Studio on this PC and load your model.</li>
+      <li>Open VTube Studio's settings (gear), scroll to <strong>VTube Studio Plugins</strong> and switch on
+        <strong>Start API (allow plugins)</strong>. The port shown there should match Settings → Plugins (8001).</li>
+      <li>A window pops up in VTube Studio asking to allow <strong>Stream Core</strong> by <strong>FlaVR</strong>.
+        Press <strong>Allow</strong>. You only do this once.</li>
+    </ol>
+  </details>
+
+  <section class="vts-section">
+    <div class="vts-head">
+      <h3>Rules</h3>
+      <span class="muted" id="model-line"></span>
+      <span class="vts-spacer"></span>
+      <button type="button" class="primary" id="add">Add a rule</button>
+    </div>
+    <div id="rules" class="vts-rules"></div>
+    <!-- The rule editor opens here (vts.js openEditor); one rule at a time -->
+    <form id="editor" class="vts-editor" hidden></form>
+  </section>
+
+  <details class="vts-section vts-fold" id="more">
+    <summary>More settings</summary>
+    <div class="vts-more">
+      <label class="check"><input type="checkbox" id="set-announce" /> Say a rule's chat line when chat sets it off</label>
+      <label>Most rules running at once <input type="number" id="set-max" min="1" max="20" step="1" /></label>
+      <div class="form-row">
+        <button type="button" id="save-settings">Save</button>
+        <span class="muted" id="settings-status" role="status"></span>
+      </div>
+      <h4>Home position</h4>
+      <p class="hint">The <em>Go home</em> move puts the model back where it was when you pressed this.</p>
+      <div class="form-row">
+        <button type="button" id="home">Remember where the model is now</button>
+        <span class="muted" id="home-status" role="status"></span>
+      </div>
+      <h4>VTube Studio's lists</h4>
+      <p class="hint">Hotkeys and expressions update when you change models. Press this after adding items to
+        VTube Studio's Items folder.</p>
+      <div class="form-row">
+        <button type="button" id="refresh">Read hotkeys, expressions and items again</button>
+        <span class="muted" id="refresh-status" role="status"></span>
+      </div>
+    </div>
+  </details>
+
+  <details class="vts-section vts-fold" id="recent-box">
+    <summary>What happened lately</summary>
+    <ul id="recent" class="vts-recent"></ul>
+  </details>
+</main>
+<script src="vts.js"></script>
+</body>
+</html>

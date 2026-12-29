@@ -1,0 +1,64 @@
+/* VTube Studio page (index.html) and Live card (card.html). Colours and buttons come from the
+   dashboard's admin.css (--panel, --border, --muted, --accent, --danger); spacing on a 4/8/12/16/24 scale. */
+.vts-conn { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+#conn-text { flex: 1; min-width: 0; }
+.vts-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+.vts-dot.ok { background: var(--accent); }
+.vts-dot.wait { background: var(--warn); }
+.vts-dot.bad { background: var(--danger); }
+.vts-help { margin: 0 0 16px; color: var(--muted); font-size: 0.875rem; }
+.vts-help summary { cursor: pointer; }
+.vts-help ol { margin: 8px 0 0; padding-left: 20px; line-height: 1.5; }
+
+.vts-section { margin: 16px 0; }
+.vts-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.vts-head h3 { margin: 0; }
+.vts-spacer { flex: 1; }
+.vts-empty { color: var(--muted); }
+
+/* one line per rule: on/off, what it does in words, its buttons */
+.vts-rules { display: flex; flex-direction: column; gap: 8px; }
+.vts-rule { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 8px; }
+.vts-rule.off .vts-rule-main { opacity: 0.55; }
+.vts-rule-main { flex: 1; min-width: 0; }
+.vts-rule-main .muted { overflow-wrap: anywhere; }
+.vts-rule-name { font-weight: 600; }
+.vts-rule-btns { display: flex; gap: 4px; flex: none; }
+.vts-tag { font-size: 0.75rem; font-weight: 400; color: var(--muted); border: 1px solid var(--border);
+  border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.vts-on input { width: 18px; height: 18px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* the rule editor */
+.vts-editor { margin-top: 12px; padding: 12px 16px 16px; background: var(--panel); border: 1px solid var(--accent-dim);
+  border-radius: 8px; }
+.vts-editor h4 { margin: 12px 0 8px; }
+.vts-editor h4:first-child { margin-top: 0; }
+.vts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 16px; margin-bottom: 8px; }
+.vts-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 0.875rem; }
+.vts-grid label.check { flex-direction: row; align-items: center; }
+.vts-grid .wide { grid-column: 1 / -1; }
+.vts-bang { display: flex; align-items: center; gap: 2px; }
+.vts-bang input { flex: 1; }
+.vts-checks { border: 0; padding: 0; margin: 8px 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.vts-checks legend { font-size: 0.875rem; margin-bottom: 4px; padding: 0; }
+.vts-checks label { font-size: 0.875rem; }
+.vts-steps { margin: 0 0 8px; padding-left: 24px; display: flex; flex-direction: column; gap: 8px; }
+.vts-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vts-steps input[type="number"] { width: 72px; }
+.vts-steps select { max-width: 260px; }
+.vts-more { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; max-width: 640px; }
+.vts-more h4 { margin: 8px 0 0; }
+.vts-more .hint { margin: 0; }
+.vts-fold > summary { cursor: pointer; font-weight: 600; }
+.vts-recent { margin: 8px 0; padding-left: 20px; line-height: 1.6; }
+.vts-bad { color: var(--danger); }
+
+/* Live card (card.html): big buttons, easy to hit mid-stream */
+.vts-card-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.vts-card-buttons button { min-height: 44px; padding: 10px 14px; }
+.vts-card-line { margin: 0 0 8px; }
+html.plugin-page body.vts-card > main { padding: 0 0 4px; }
+/* "Edit buttons" opens the settings page: quieter than the buttons that act on the model */
+.vts-card-buttons .vts-edit { background: none; border-color: transparent; color: var(--muted); }
