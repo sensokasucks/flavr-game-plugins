@@ -168,6 +168,7 @@ class Round2RunTests(RunHarness):
         last = moves[-1]["itemsToMove"][0]                           # the splat goes where it hit
         self.assertAlmostEqual(splat["positionX"], last["positionX"], places=6)
         self.assertAlmostEqual(splat["positionY"], last["positionY"], places=6)
+        await self.wait_for(lambda: self.fake.of_type("ItemAnimationControlRequest"), timeout=3)
         anim = self.fake.of_type("ItemAnimationControlRequest")[0]
         self.assertEqual((anim["setAutoStopFrames"], anim["animationPlayState"]), (True, True))   # drips run once
         await self.wait_for(lambda: self.fake.of_type("InjectParameterDataRequest"), timeout=3)   # the flinch
