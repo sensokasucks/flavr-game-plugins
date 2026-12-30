@@ -1,0 +1,41 @@
+{
+  "id": "vtubestudio",
+  "name": "VTube Studio",
+  "version": "1.0.0",
+  "core_api": 2,
+  "kind": "python",
+  "category": "feature",
+  "entry": "plugin:VTubeStudio",
+  "description": "Your VTube Studio model reacts to every platform: chat commands, chat words and alerts (follows, subs, raids, bits, Super Chats, Kicks ...) from Twitch, YouTube and Kick set off hotkeys, expressions, model moves, colour tints and thrown items. Needs VTube Studio on this PC with \"Start API (allow plugins)\" on; you approve Stream Core once in VTube Studio.",
+  "links": [
+    {"name": "VTube Studio plugin API", "url": "https://github.com/DenchiSoft/VTubeStudio"}
+  ],
+  "config_defaults": {
+    "host": "127.0.0.1",
+    "port": 8001,
+    "announce": true,
+    "max_running": 4
+  },
+  "pages": [
+    {
+      "id": "main",
+      "title": "VTube Studio",
+      "file": "pages/index.html",
+      "nav": "Overlays",
+      "keywords": "vtube studio vts model avatar hotkey expression throw item bonk tint redeem live2d"
+    }
+  ],
+  "live_cards": [
+    {"id": "quick", "title": "VTube Studio", "file": "pages/card.html"}
+  ],
+  "settings": [
+    {"key": "host", "label": "VTube Studio address", "type": "text", "placeholder": "127.0.0.1",
+     "help": "127.0.0.1 = VTube Studio runs on this PC (the usual)."},
+    {"key": "port", "label": "VTube Studio API port", "type": "number", "min": 1, "max": 65535, "step": 1,
+     "help": "The port shown next to \"Start API (allow plugins)\" in VTube Studio's settings (8001 unless you changed it)."},
+    {"key": "announce", "page": true, "group": "Chat", "label": "Say a rule's chat line when chat sets it off", "type": "checkbox",
+     "help": "Each rule can have its own line, like \"{name} booped the model!\". Off = rules never post in chat."},
+    {"key": "max_running", "page": true, "group": "Chat", "label": "Most rules running at once", "type": "number", "min": 1, "max": 20, "step": 1,
+     "help": "When chat sets off more at the same moment, the extra ones are skipped (a note goes in Stream events) instead of piling up."}
+  ]
+}

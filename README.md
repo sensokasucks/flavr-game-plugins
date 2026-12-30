@@ -16,8 +16,9 @@ them; install only what you use.
 | Feature | Core plugin | |
 |---------|-------------|-|
 | Gamer Stonks | [plugins/stonks](plugins/stonks/) | Points stock market: tickers, `!buy` / `!sell`, dividends from game vaults, ticker overlays. Was built into Core as the Fridge Market. |
+| VTube Studio | [plugins/vtubestudio](plugins/vtubestudio/) | Chat commands, chat words and alerts from Twitch, YouTube and Kick set off VTube Studio hotkeys, expressions, model moves, tints and thrown items. Talks to VTube Studio's own plugin API on your PC (port 8001). |
 
-## Installing a game or Gamer Stonks
+## Installing a game, Gamer Stonks or VTube Studio
 
 1. Download this repo (green **Code → Download ZIP**, or the games pack zip from **Releases**).
 2. Copy the game's folder from `plugins/` into Stream Core's `fridge-stream-core\plugins\`

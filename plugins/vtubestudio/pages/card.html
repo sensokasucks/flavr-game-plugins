@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!-- VTube Studio card on Stream Core's Live controls page (plugin.json "live_cards"). The dashboard
+     keeps the card hidden until card.js says StreamCore.showCard(true): only while VTube Studio is
+     connected. Buttons = the rules ticked "Show a button for it on the Live page". -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VTube Studio buttons</title>
+  <link rel="stylesheet" href="/admin/admin.css" />
+  <link rel="stylesheet" href="vts.css" />
+  <script src="/admin/plugin-page.js"></script>
+</head>
+<body class="vts-card">
+<main>
+  <p class="muted vts-card-line" id="line" role="status" aria-live="polite"></p>
+  <div class="vts-card-buttons" id="buttons"></div>
+</main>
+<script src="card.js"></script>
+</body>
+</html>
