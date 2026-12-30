@@ -565,7 +565,7 @@ class Actions:
         iid = await loader(sx, sy, size, 0, 0)
         if not iid:
             return "", tx, ty, side
-        tx += random.uniform(-0.12, 0.12)                       # hits spread over the face, not one spot
+        tx += random.uniform(-0.18, 0.18)                       # hits spread over the face, not one spot
         ty += random.uniform(-0.12, 0.06)
         # VTS only moves items in straight lines, so the lob is ARC_STEPS short moves along a parabola
         # (peak ARC_HEIGHT above the straight line), spinning to side * -540 degrees on the way
