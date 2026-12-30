@@ -20,6 +20,7 @@ from core import plugin_manifest
 from core.alerts import build_alert
 from core.config import DEFAULTS
 from core.event_bus import EventBus
+from plugins.vtubestudio.actions import ARC_STEPS
 from core.models import ChatEvent, ChatUser, Platform
 from core.plugins import PluginManager
 from core.store import Store
@@ -100,7 +101,10 @@ class RuleTests(unittest.TestCase):
 
 # ---------------------------------------------------------------- full runs
 
-class PluginRunTests(unittest.IsolatedAsyncioTestCase):
+class RunHarness(unittest.IsolatedAsyncioTestCase):
+    """A real Stream Core plugin manager, bus and store around the plugin, and a pretend VTS. No tests
+    of its own: PluginRunTests here and test_round2.py build on it."""
+
     async def asyncSetUp(self):
         plugin_manifest.reset_cache()
         self.addCleanup(plugin_manifest.reset_cache)
@@ -130,7 +134,8 @@ class PluginRunTests(unittest.IsolatedAsyncioTestCase):
     async def start(self):
         await self.mgr.start_enabled()
         plugin = self.mgr.games["vtubestudio"]
-        await self.wait_for(lambda: plugin.client.connected)
+        # signed in AND the after-connect reading of VTS's lists done (it runs after "connected")
+        await self.wait_for(lambda: plugin.client.connected and plugin.lists.get("at"))
         return plugin
 
     @staticmethod
@@ -145,6 +150,8 @@ class PluginRunTests(unittest.IsolatedAsyncioTestCase):
         """Wait until every running rule has finished."""
         await self.wait_for(lambda: all(t.done() for t in plugin._running_rules))
 
+
+class PluginRunTests(RunHarness):
     def test_manifest_and_defaults(self):
         m = plugin_manifest.find("vtubestudio")
         self.assertEqual(m.error, "")
@@ -254,8 +261,8 @@ class PluginRunTests(unittest.IsolatedAsyncioTestCase):
         await plugin.actions.run([{"do": "item", "file": "heart.gif", "place": "throw", "size": 0.3, "seconds": 4}])
         await self.wait_for(lambda: self.fake.of_type("ItemUnloadRequest"), timeout=4)
         moves = self.fake.of_type("ItemMoveRequest")
-        self.assertEqual(len(moves), 2)                       # in to the head, then falling off
-        self.assertEqual(moves[1]["itemsToMove"][0]["positionY"], -1.5)
+        self.assertEqual(len(moves), ARC_STEPS + 1)           # a lob of short moves, then falling off
+        self.assertEqual(moves[-1]["itemsToMove"][0]["positionY"], -1.5)
         self.assertTrue(self.fake.of_type("ItemLoadRequest")[0]["unloadWhenPluginDisconnects"])
 
     async def test_routes(self):

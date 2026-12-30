@@ -24,6 +24,12 @@
     <span id="conn-text">Loading…</span>
     <button type="button" id="ask" hidden>Ask VTube Studio again</button>
   </div>
+  <!-- Shown while VTube Studio hasn't allowed pictures yet (emotes, profile pictures, reaction pictures) -->
+  <div class="vts-conn vts-pictures" id="pictures-line" hidden>
+    <span class="vts-dot wait" aria-hidden="true"></span>
+    <span id="pictures-text">To throw emotes, profile pictures and reaction pictures, VTube Studio needs one more Allow.</span>
+    <button type="button" id="allow-pictures">Allow pictures</button>
+  </div>
   <details class="vts-help" id="first-time" hidden>
     <summary>First time? How to connect</summary>
     <ol>
@@ -40,6 +46,7 @@
       <h3>Rules</h3>
       <span class="muted" id="model-line"></span>
       <span class="vts-spacer"></span>
+      <select id="idea" aria-label="Start from an idea"></select>
       <button type="button" class="primary" id="add">Add a rule</button>
     </div>
     <div id="rules" class="vts-rules"></div>
@@ -52,6 +59,27 @@
     <div class="vts-more">
       <label class="check"><input type="checkbox" id="set-announce" /> Say a rule's chat line when chat sets it off</label>
       <label>Most rules running at once <input type="number" id="set-max" min="1" max="20" step="1" /></label>
+      <h4>Stream Core's reactions</h4>
+      <label>Play them on the model
+        <select id="set-reactions">
+          <option value="always">Always (also when Stream Rooms or the overlay shows them)</option>
+          <option value="fallback">Only when nothing else can show them</option>
+          <option value="off">Off</option>
+        </select></label>
+      <p class="hint">🍅, !tomato, roses, confetti, FLASHBANG … with the same rules, points and cooldowns as under
+        Reactions. A tomato sticks to your face for a moment, rains pile up, FLASHBANG whites the screen out.
+        A rule set off by "A Stream Core reaction" plays instead.</p>
+      <label>Size of thrown pictures <input type="number" id="set-reaction-size" min="0.05" max="1" step="0.01" /></label>
+      <h4>When your face is gone</h4>
+      <label>Close Stream Rooms' curtain after (seconds, 0 = off) <input type="number" id="set-brb" min="0" max="600" step="5" /></label>
+      <label>Chat line (optional) <input type="text" id="set-brb-line" maxlength="200" placeholder="Be right back!" /></label>
+      <p class="hint">The curtain opens again when VTube Studio finds your face.</p>
+      <h4>Live numbers for your model</h4>
+      <label class="check"><input type="checkbox" id="set-live" /> Send stream numbers to VTube Studio</label>
+      <p class="hint">Adds the inputs StreamCoreViewers, StreamCoreChatSpeed, StreamCoreHype (0–15), StreamCoreHit and
+        StreamCoreAlert (0–1, a moment after a hit / an alert). Pick them as inputs in VTube Studio's model settings,
+        for a blush that grows with the hype, for example. Now: <span id="live-values" class="muted"></span></p>
+      <label class="check"><input type="checkbox" id="set-wind" /> Hair blows harder when chat is busy (needs a model with physics)</label>
       <div class="form-row">
         <button type="button" id="save-settings">Save</button>
         <span class="muted" id="settings-status" role="status"></span>

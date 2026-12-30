@@ -1,20 +1,29 @@
 {
   "id": "vtubestudio",
   "name": "VTube Studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "core_api": 2,
   "kind": "python",
   "category": "feature",
   "entry": "plugin:VTubeStudio",
-  "description": "Your VTube Studio model reacts to every platform: chat commands, chat words and alerts (follows, subs, raids, bits, Super Chats, Kicks ...) from Twitch, YouTube and Kick set off hotkeys, expressions, model moves, colour tints and thrown items. Needs VTube Studio on this PC with \"Start API (allow plugins)\" on; you approve Stream Core once in VTube Studio.",
+  "description": "Your VTube Studio model reacts to every platform: chat commands, chat words, emotes, alerts (follows, subs, raids, bits, Super Chats, Kicks ...) and Stream Core's chat reactions from Twitch, YouTube and Kick set off hotkeys, expressions, model moves, face reactions, colour tints, wind, screen effects, and items or pictures (emotes, profile pictures) thrown at, stuck on or rained over the model. Clicks on the model and your face leaving the camera come back to Stream Core. Needs VTube Studio on this PC with \"Start API (allow plugins)\" on; you approve Stream Core once in VTube Studio.",
   "links": [
-    {"name": "VTube Studio plugin API", "url": "https://github.com/DenchiSoft/VTubeStudio"}
+    {
+      "name": "VTube Studio plugin API",
+      "url": "https://github.com/DenchiSoft/VTubeStudio"
+    }
   ],
   "config_defaults": {
     "host": "127.0.0.1",
     "port": 8001,
     "announce": true,
-    "max_running": 4
+    "max_running": 4,
+    "reactions": "always",
+    "reaction_size": 0.35,
+    "brb_after_sec": 0,
+    "brb_line": "",
+    "live_numbers": false,
+    "hype_wind": false
   },
   "pages": [
     {
@@ -22,20 +31,120 @@
       "title": "VTube Studio",
       "file": "pages/index.html",
       "nav": "Overlays",
-      "keywords": "vtube studio vts model avatar hotkey expression throw item bonk tint redeem live2d"
+      "keywords": "vtube studio vts model avatar hotkey expression throw item bonk tint redeem live2d emote emotes throw picture avatar reaction reactions tomato flinch wind physics effect flash brb curtain click parameter"
     }
   ],
   "live_cards": [
-    {"id": "quick", "title": "VTube Studio", "file": "pages/card.html"}
+    {
+      "id": "quick",
+      "title": "VTube Studio",
+      "file": "pages/card.html"
+    }
   ],
   "settings": [
-    {"key": "host", "label": "VTube Studio address", "type": "text", "placeholder": "127.0.0.1",
-     "help": "127.0.0.1 = VTube Studio runs on this PC (the usual)."},
-    {"key": "port", "label": "VTube Studio API port", "type": "number", "min": 1, "max": 65535, "step": 1,
-     "help": "The port shown next to \"Start API (allow plugins)\" in VTube Studio's settings (8001 unless you changed it)."},
-    {"key": "announce", "page": true, "group": "Chat", "label": "Say a rule's chat line when chat sets it off", "type": "checkbox",
-     "help": "Each rule can have its own line, like \"{name} booped the model!\". Off = rules never post in chat."},
-    {"key": "max_running", "page": true, "group": "Chat", "label": "Most rules running at once", "type": "number", "min": 1, "max": 20, "step": 1,
-     "help": "When chat sets off more at the same moment, the extra ones are skipped (a note goes in Stream events) instead of piling up."}
+    {
+      "key": "host",
+      "label": "VTube Studio address",
+      "type": "text",
+      "placeholder": "127.0.0.1",
+      "help": "127.0.0.1 = VTube Studio runs on this PC (the usual)."
+    },
+    {
+      "key": "port",
+      "label": "VTube Studio API port",
+      "type": "number",
+      "min": 1,
+      "max": 65535,
+      "step": 1,
+      "help": "The port shown next to \"Start API (allow plugins)\" in VTube Studio's settings (8001 unless you changed it)."
+    },
+    {
+      "key": "announce",
+      "page": true,
+      "group": "Chat",
+      "label": "Say a rule's chat line when chat sets it off",
+      "type": "checkbox",
+      "help": "Each rule can have its own line, like \"{name} booped the model!\". Off = rules never post in chat."
+    },
+    {
+      "key": "max_running",
+      "page": true,
+      "group": "Chat",
+      "label": "Most rules running at once",
+      "type": "number",
+      "min": 1,
+      "max": 20,
+      "step": 1,
+      "help": "When chat sets off more at the same moment, the extra ones are skipped (a note goes in Stream events) instead of piling up."
+    },
+    {
+      "key": "reactions",
+      "page": true,
+      "group": "Reactions",
+      "label": "Play Stream Core's reactions on the model",
+      "type": "select",
+      "options": [
+        [
+          "always",
+          "Always (also when Stream Rooms or the overlay shows them)"
+        ],
+        [
+          "fallback",
+          "Only when nothing else can show them"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ],
+      "help": "🍅, !tomato, roses, confetti, FLASHBANG ... with the same rules, points and cooldowns as in Reactions. A reaction rule on this page wins over the automatic look."
+    },
+    {
+      "key": "reaction_size",
+      "page": true,
+      "group": "Reactions",
+      "label": "Size of thrown reaction pictures",
+      "type": "number",
+      "min": 0.05,
+      "max": 1,
+      "step": 0.01,
+      "help": "VTube Studio's item size (0.32 is its own default)."
+    },
+    {
+      "key": "brb_after_sec",
+      "page": true,
+      "group": "Face lost",
+      "label": "Close Stream Rooms' curtain when your face is gone this long (seconds)",
+      "type": "number",
+      "min": 0,
+      "max": 600,
+      "step": 5,
+      "help": "0 = off. It opens again when VTube Studio finds your face."
+    },
+    {
+      "key": "brb_line",
+      "page": true,
+      "group": "Face lost",
+      "label": "Chat line when your face is gone",
+      "type": "text",
+      "placeholder": "Be right back!",
+      "help": "Optional. Goes to the chats that were active in the last half hour."
+    },
+    {
+      "key": "live_numbers",
+      "page": true,
+      "group": "Live numbers",
+      "label": "Send stream numbers to VTube Studio",
+      "type": "checkbox",
+      "help": "Viewers, chat speed, hype, hits and alerts as custom parameters (StreamCore...) you can wire your model to."
+    },
+    {
+      "key": "hype_wind",
+      "page": true,
+      "group": "Live numbers",
+      "label": "Hair blows harder when chat is busy",
+      "type": "checkbox",
+      "help": "Needs a model with physics."
+    }
   ]
 }

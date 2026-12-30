@@ -1,5 +1,7 @@
 # Runs the game plugins' tests on GitHub's machines for every pull request and every push to main.
-# The tests need Stream Core, so the current main branch of flavr-leftovers is downloaded next to this repo.
+# The tests need Stream Core, so flavr-leftovers is downloaded next to this repo: its main branch, or, when
+# flavr-leftovers has a branch with the same name as this pull request's branch, that one (a plugin change that
+# needs a new Core hook is then tested together with it, before either is merged).
 # Sen's PC runs Windows + Python 3.10, so that combination is always tested; Linux covers newer Pythons.
 name: Tests
 
@@ -35,11 +37,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Get Stream Core (flavr-leftovers, main)
+      # Picks the Core branch: the pull request's own branch name if flavr-leftovers has it, else main.
+      - name: Pick Stream Core's branch
+        id: core
+        shell: bash
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          ref=main
+          if [ -n "$BRANCH" ] && git ls-remote --exit-code --heads https://github.com/sensokasucks/flavr-leftovers.git "refs/heads/$BRANCH" >/dev/null; then
+            ref="$BRANCH"
+          fi
+          echo "Using flavr-leftovers $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Get Stream Core (flavr-leftovers)
         uses: actions/checkout@v4
         with:
           repository: sensokasucks/flavr-leftovers
-          ref: main
+          ref: ${{ steps.core.outputs.ref }}
           path: _core
 
       - uses: actions/setup-python@v5
