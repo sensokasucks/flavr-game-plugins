@@ -218,12 +218,12 @@ class Pictures:
         return self._cache[key]
 
     async def get_splat(self, *, url: str = "", emoji: str = "") -> tuple[bytes, str]:
-        """(PNG bytes, "png") of the splat made from the same picture get() gives (splat_picture),
+        """(GIF bytes, "gif") of the splat made from the same picture get() gives (splat_picture),
         kept in the same cache under "splat:" so a hundred tomatoes draw one splat."""
         data, _ = await self.get(url=url, emoji=emoji)
         key = "splat:" + hashlib.sha256(data).hexdigest()
         if key not in self._cache:
-            self._remember(key, (await asyncio.to_thread(splat_picture, data), "png"))
+            self._remember(key, (await asyncio.to_thread(splat_picture, data), "gif"))
         return self._cache[key]
 
     async def _fetch(self, url: str) -> bytes:
@@ -257,13 +257,16 @@ class Pictures:
 # Called by Pictures.get_splat (for actions.Actions._splat, the "splat" place and Stream Core's thrown
 # reactions). Drawn here from the thrown picture itself, so a tomato splats red and a green emote green.
 SPLAT_W, SPLAT_H = 320, 400     # px; taller than wide so the drips have room below the blob
+SPLAT_FRAMES = 12               # frames of the drips running down (actions.Actions._splat plays them once)
 
 
 def splat_picture(data: bytes) -> bytes:
-    """A splat made from picture ``data`` (already prepare()d): a ragged blob in the picture's own
-    main colour with drips running down, and the picture squashed flat in the middle. Returns PNG
-    bytes VTS accepts (320 x 400). The same picture always gives the same splat (seeded by its hash),
-    so VTS keeps one copy per picture. Raises ValueError without Pillow."""
+    """A splat made from picture ``data`` (already prepare()d), as an animated GIF (320 x 400,
+    SPLAT_FRAMES frames): a ragged blob in the picture's own main colour (the thing itself is gone once
+    it has splatted, Sen 2026-12-30), and drips that run further down frame by frame and stay at the last frame. The same
+    picture always gives the same splat (seeded by its hash), so VTS keeps one copy per picture.
+    GIF has no half see-through pixels, so everything is solid. Raises ValueError without Pillow.
+    Idea + timings from a test on Sen's PC (2026-12-30): drips that grow read as a smear even pinned."""
     try:
         from PIL import Image, ImageDraw, ImageFilter
     except ImportError as exc:
@@ -274,6 +277,7 @@ def splat_picture(data: bytes) -> bytes:
     src.seek(0)
     src = src.convert("RGBA")
     colour = _main_colour(src)
+    light = tuple(min(255, c + 55) for c in colour)
     w, h, cx, cy = SPLAT_W, SPLAT_H, SPLAT_W // 2, int(SPLAT_H * 0.36)
     blob = Image.new("L", (w, h), 0)
     d = ImageDraw.Draw(blob)
@@ -290,23 +294,27 @@ def splat_picture(data: bytes) -> bytes:
         r = rnd.uniform(4, 10)
         x, y = cx + dist * math.cos(ang), cy + dist * 0.75 * math.sin(ang)
         d.ellipse((x - r, y - r, x + r, y + r), fill=255)
-    for _ in range(rnd.randint(3, 5)):                                       # drips running down
-        x = cx + rnd.uniform(-75, 75)
-        width = rnd.uniform(8, 15)
-        end = rnd.uniform(cy + 110, h - 24)
-        d.rounded_rectangle((x - width / 2, cy, x + width / 2, end), radius=int(width / 2), fill=255)
-        d.ellipse((x - width * 0.8, end - width * 0.8, x + width * 0.8, end + width * 0.8), fill=255)
-    blob = blob.filter(ImageFilter.GaussianBlur(2)).point(lambda v: 255 if v > 110 else 0)
-    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    out.paste(Image.new("RGBA", (w, h), colour + (235,)), (0, 0), blob)
-    shine = Image.new("L", (w, h), 0)                                        # a wet highlight
-    ImageDraw.Draw(shine).ellipse((cx - 60, cy - 48, cx + 10, cy - 18), fill=70)
-    out.paste(Image.new("RGBA", (w, h), (255, 255, 255, 255)), (0, 0), shine.filter(ImageFilter.GaussianBlur(8)))
-    flat = src.resize((130, 64))                                             # the thing itself, squashed flat
-    flat.putalpha(flat.getchannel("A").point(lambda v: v * 6 // 10))        # and half sunk into the mess
-    out.alpha_composite(flat, (cx - 65, cy - 28))
+    drips = [(cx + rnd.uniform(-75, 75), rnd.uniform(8, 15), rnd.uniform(cy + 110, h - 24))
+             for _ in range(rnd.randint(3, 5))]                              # (x, width, where it ends) in px
+    frames = []
+    for k in range(SPLAT_FRAMES):
+        t = k / (SPLAT_FRAMES - 1)
+        t = 1 - (1 - t) ** 2                                                 # fast at first, then slowing
+        mask = blob.copy()
+        md = ImageDraw.Draw(mask)
+        for x, width, end in drips:
+            y_end = cy + 40 + (end - cy - 40) * t
+            md.rounded_rectangle((x - width / 2, cy, x + width / 2, y_end), radius=int(width / 2), fill=255)
+            md.ellipse((x - width * 0.8, y_end - width * 0.8, x + width * 0.8, y_end + width * 0.8), fill=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(2)).point(lambda v: 255 if v > 110 else 0)
+        frame = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        frame.paste(Image.new("RGBA", (w, h), colour + (255,)), (0, 0), mask)
+        ImageDraw.Draw(frame).ellipse((cx - 58, cy - 46, cx - 8, cy - 26), fill=light + (255,))   # wet shine
+        frame.putalpha(frame.getchannel("A").point(lambda v: 255 if v > 100 else 0))
+        frames.append(frame)
     buf = io.BytesIO()
-    out.save(buf, "PNG", optimize=True)
+    frames[0].save(buf, "GIF", save_all=True, append_images=frames[1:], duration=110, loop=0, disposal=2,
+                   optimize=False)
     return buf.getvalue()
 
 

@@ -160,13 +160,19 @@ class Round2RunTests(RunHarness):
         # a lob (two moves: up, then down onto the head), then its splat in place of it, smeared down + faded
         await self.wait_for(lambda: len(self.fake.of_type("ItemLoadRequest")) == 2, timeout=3)
         thrown, splat = self.fake.of_type("ItemLoadRequest")
-        self.assertGreater(splat["size"], thrown["size"])
+        self.assertGreater(splat["size"], thrown["size"] * 0.5)
         self.assertNotEqual(thrown["customDataBase64"], splat["customDataBase64"])
         moves = self.fake.of_type("ItemMoveRequest")
-        self.assertGreater(moves[0]["itemsToMove"][0]["positionY"], moves[1]["itemsToMove"][0]["positionY"])   # the arc's high point
+        ys = [m["itemsToMove"][0]["positionY"] for m in moves]
+        self.assertGreater(max(ys), ys[-1] + 0.2)                   # it went up before coming down: an arc
+        last = moves[-1]["itemsToMove"][0]                           # the splat goes where it hit
+        self.assertAlmostEqual(splat["positionX"], last["positionX"], places=6)
+        self.assertAlmostEqual(splat["positionY"], last["positionY"], places=6)
+        anim = self.fake.of_type("ItemAnimationControlRequest")[0]
+        self.assertEqual((anim["setAutoStopFrames"], anim["animationPlayState"]), (True, True))   # drips run once
         await self.wait_for(lambda: self.fake.of_type("InjectParameterDataRequest"), timeout=3)   # the flinch
         await self.wait_for(lambda: self.fake.of_type("ItemAnimationControlRequest"), timeout=3)  # fading
-        self.assertEqual(self.fake.of_type("ItemAnimationControlRequest")[0]["opacity"] < 1, True)
+        await self.wait_for(lambda: any(0 <= a["opacity"] < 1 for a in self.fake.of_type("ItemAnimationControlRequest")), timeout=3)
         await self.wait_for(lambda: len(self.fake.of_type("ItemUnloadRequest")) >= 2, timeout=4)  # both gone again
         # "only when nothing else shows it": an overlay reaction is left alone, a "plugin" one plays
         self.cfg["vtubestudio"]["reactions"] = "fallback"

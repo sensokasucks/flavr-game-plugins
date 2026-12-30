@@ -28,7 +28,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
-from .pictures import Pictures, emoji_file, vts_name
+from .pictures import SPLAT_FRAMES, Pictures, emoji_file, vts_name
 from .rules import colour_from_words
 from .vts import VTSClient, VTSError
 
@@ -85,10 +85,12 @@ EFFECT_VALUES: dict[str, dict[str, str]] = {
 }
 STICK_ACTIVE_MAX = 30       # pictures / items stuck on the model at once; older ones come off first
 RAIN_MAX = 20               # items falling at once from one step
-ARC_HEIGHT = 0.35           # how far above the start / head a lob's high point is (VTS scene units, -1..1)
-ARC_SECONDS = 0.22          # each half of a lob (up, then down onto the head)
-SMEAR_DISTANCE = 0.22       # how far a splat slides down the model before it's gone (scene units)
-FADE_STEPS = 6              # opacity steps of a splat's fade-out
+ARC_HEIGHT = 0.45           # how far above the straight line a lob's high point is (VTS scene units, -1..1)
+ARC_SECONDS = 0.55          # a whole lob, from off-screen to the face
+ARC_STEPS = 10              # straight ItemMoveRequests a lob is made of (looked smooth on Sen's PC)
+SPLAT_FPS = 9               # frames per second of the splat's drips (pictures.SPLAT_FRAMES frames)
+FADE_STEPS = 10             # opacity steps of a splat's fade-out, FADE_STEP_SEC apart
+FADE_STEP_SEC = 0.1
 
 
 @dataclass
@@ -545,12 +547,13 @@ class Actions:
             await self._unload(iid)
 
     async def _head(self) -> tuple[float, float]:
-        """About where the model's head is (x, y)."""
+        """About where the model's face is (x, y): a bit above the model's middle. +0.25 landed on the
+        Dwarf model's forehead / goggles on Sen's PC (2026-12-30), so it's +0.15."""
         try:
             target = await self.model_position()
         except VTSError:
             target = {"positionX": 0.0, "positionY": 0.0, "rotation": 0.0, "size": 0.0}
-        return (max(-0.9, min(0.9, target["positionX"])), max(-0.6, min(0.8, target["positionY"] + 0.25)))
+        return (max(-0.9, min(0.9, target["positionX"])), max(-0.6, min(0.8, target["positionY"] + 0.15)))
 
     async def _fly_in(self, loader, size: float) -> tuple[str, float, float, float]:
         """Load the thing off-screen on a random side and lob it at the head in an arc (up to a high
@@ -562,13 +565,17 @@ class Actions:
         iid = await loader(sx, sy, size, 0, 0)
         if not iid:
             return "", tx, ty, side
-        tx += random.uniform(-0.08, 0.08)
-        ty += random.uniform(-0.06, 0.06)
-        top = max(sy, ty) + ARC_HEIGHT                       # the high point of the lob
-        await self._move(iid, (sx + tx) / 2, min(top, 0.95), side * -200, ARC_SECONDS, "easeOut")
-        await asyncio.sleep(ARC_SECONDS)
-        await self._move(iid, tx, ty, side * -400, ARC_SECONDS, "easeIn")
-        await asyncio.sleep(ARC_SECONDS)
+        tx += random.uniform(-0.12, 0.12)                       # hits spread over the face, not one spot
+        ty += random.uniform(-0.12, 0.06)
+        # VTS only moves items in straight lines, so the lob is ARC_STEPS short moves along a parabola
+        # (peak ARC_HEIGHT above the straight line), spinning to side * -540 degrees on the way
+        step = ARC_SECONDS / ARC_STEPS
+        for n in range(1, ARC_STEPS + 1):
+            t = n / ARC_STEPS
+            x = sx + (tx - sx) * t
+            y = sy + (ty - sy) * t + ARC_HEIGHT * 4 * t * (1 - t)
+            await self._move(iid, x, min(y, 0.98), side * -540 * t, step, "linear")
+            await asyncio.sleep(step)
         self._hit()
         self._later(self.run_move("shake"))                       # the hit
         return iid, tx, ty, side
@@ -597,10 +604,11 @@ class Actions:
         self._later(fall())
 
     async def _splat(self, loader, splat_loader, size: float, seconds: float) -> None:
-        """Lob it at the head, and on contact swap it for its splat (pictures.splat_picture: a blob in
-        its own colour with drips), which slides slowly down the model and fades out
-        (ItemAnimationControlRequest opacity) over ``seconds``. Items from VTS's Items folder have no
-        splat picture (``splat_loader`` None): they're thrown as usual."""
+        """Lob it at the face, and on contact swap it for its splat (pictures.splat_picture: an animated
+        blob in its own colour) at exactly the spot it hit; its drips run down once
+        (ItemAnimationControlRequest, stops on the last frame), it stays ``seconds`` in all, then fades
+        out (opacity steps) and goes. Items from VTS's Items folder have no splat picture
+        (``splat_loader`` None): they're just taken away on contact."""
         iid, tx, ty, _ = await self._fly_in(loader, size)
         if not iid:
             return
@@ -608,30 +616,43 @@ class Actions:
             await self._unload(iid)
             return
         try:
-            sid = await splat_loader(tx, ty, size * 1.5, random.uniform(-15, 15), 0)
+            # 0.9: at 1.3 x the splat covered the whole face and the drips reached the chest (Sen's PC, 2026-12-30)
+            sid = await splat_loader(tx, ty, size * 0.9, random.uniform(-12, 12), 0)
         except (VTSError, ValueError) as exc:
             log.info("VTube Studio: no splat: %s", exc)
             sid = ""
         await self._unload(iid)
         if not sid:
             return
+        # Not pinned: pinning moves the item to a vertex of the mesh, and Sen wants the splat exactly
+        # where the tomato hit (2026-12-30). It stays only a few seconds, so following the head matters less.
+        last = SPLAT_FRAMES - 1
+        await self._animate(sid, {"framerate": SPLAT_FPS, "frame": 0, "setAutoStopFrames": True,
+                                  "autoStopFrames": [last], "setAnimationPlayState": True,
+                                  "animationPlayState": True})
 
-        async def smear():
-            hold = min(1.0, seconds * 0.25)                    # it sticks for a moment first
-            await asyncio.sleep(hold)
-            slide = max(0.5, seconds - hold)
-            await self._move(sid, tx + random.uniform(-0.03, 0.03), ty - SMEAR_DISTANCE, -1000, slide, "linear")
-            for n in range(1, FADE_STEPS + 1):                 # fades during the second half of the slide
-                await asyncio.sleep(slide / 2 / FADE_STEPS if n > 1 else slide / 2)
-                try:
-                    await self.client.request("ItemAnimationControlRequest", {
-                        "itemInstanceID": sid, "framerate": -1, "frame": -1, "brightness": -1,
-                        "opacity": round(1 - n / FADE_STEPS, 2), "setAutoStopFrames": False, "autoStopFrames": [],
-                        "setAnimationPlayState": False, "animationPlayState": False})
-                except VTSError:
+        async def fade():
+            await asyncio.sleep(max(0.5, seconds - FADE_STEPS * FADE_STEP_SEC))
+            for n in range(1, FADE_STEPS + 1):
+                if not await self._animate(sid, {"opacity": round(1 - n / FADE_STEPS, 2)}):
                     break                                      # older VTS: it just goes at the end
+                await asyncio.sleep(FADE_STEP_SEC)
             await self._unload(sid)
-        self._later(smear())
+        self._later(fade())
+
+    async def _animate(self, iid: str, change: dict) -> bool:
+        """ItemAnimationControlRequest for item ``iid``: only the fields in ``change`` (the rest -1 /
+        off = leave as it is). False when VTS refused it."""
+        body = {"itemInstanceID": iid, "framerate": -1, "frame": -1, "brightness": -1, "opacity": -1,
+                "setAutoStopFrames": False, "autoStopFrames": [], "setAnimationPlayState": False,
+                "animationPlayState": False}
+        body.update(change)
+        try:
+            await self.client.request("ItemAnimationControlRequest", body)
+            return True
+        except VTSError as exc:
+            log.info("VTube Studio: item animation refused: %s", exc)
+            return False
 
     async def _stick(self, loader, size: float, seconds: float, parts: list[str]) -> None:
         """Fly in and stay stuck on the model (ItemPinRequest, a random spot of a random part, or of a
