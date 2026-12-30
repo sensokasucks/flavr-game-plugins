@@ -173,7 +173,7 @@ def clean_step(raw: Any) -> Optional[dict]:
         src = _pick(raw.get("source"), PICTURE_SOURCES, "emotes")
         out = {"do": do, "source": src, "place": _pick(raw.get("place"), PICTURE_PLACES, "throw"),
                "count": int(_num(raw.get("count"), 1, MAX_PICTURES, 1)),
-               "size": round(_num(raw.get("size"), 0.05, 1.0, 0.2), 2),
+               "size": round(_num(raw.get("size"), 0.05, 1.0, 0.35), 2),
                "seconds": round(_num(raw.get("seconds"), 0.5, MAX_SECONDS, 5), 1),
                "parts": _parts(raw.get("parts"))}
         if src == "picture":

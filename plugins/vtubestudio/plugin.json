@@ -19,7 +19,7 @@
     "announce": true,
     "max_running": 4,
     "reactions": "always",
-    "reaction_size": 0.22,
+    "reaction_size": 0.35,
     "brb_after_sec": 0,
     "brb_line": "",
     "live_numbers": false,

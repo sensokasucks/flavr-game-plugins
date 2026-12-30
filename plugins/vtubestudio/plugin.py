@@ -431,9 +431,9 @@ class VTubeStudio(BasePlugin):
 
     async def _play_reaction(self, data: dict, who: str) -> None:
         try:
-            size = float(self._s().get("reaction_size") or 0.22)
+            size = float(self._s().get("reaction_size") or 0.35)
         except (TypeError, ValueError):
-            size = 0.22
+            size = 0.35
         label = str(data.get("label") or data.get("reaction") or "reaction")
         try:
             await self.actions.play_reaction(data, size=max(0.05, min(1.0, size)))
@@ -547,7 +547,7 @@ class VTubeStudio(BasePlugin):
             except (TypeError, ValueError):
                 return default
         return {"announce": bool(s.get("announce", True)), "max_running": self._max_running(),
-                "reactions": self._reaction_mode(), "reaction_size": num("reaction_size", 0.22, 0.05, 1),
+                "reactions": self._reaction_mode(), "reaction_size": num("reaction_size", 0.35, 0.05, 1),
                 "brb_after_sec": int(num("brb_after_sec", 0, 0, 600)), "brb_line": str(s.get("brb_line") or "")[:200],
                 "live_numbers": bool(s.get("live_numbers", False)), "hype_wind": bool(s.get("hype_wind", False))}
 

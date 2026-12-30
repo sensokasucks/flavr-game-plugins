@@ -450,7 +450,7 @@ class Actions:
             loaders = [self._picture_loader(url=pic.get("url") or "", emoji=pic.get("emoji") or "")] * count
         loaders = loaders[:RAIN_MAX]
         place = step.get("place") or "throw"
-        size = float(step.get("size") or 0.2)
+        size = float(step.get("size") or 0.35)  # 0.35: a 0.2 tomato was ~30 px wide in VTS on Sen's PC (2026-12-30), too small to read on stream
         seconds = float(step.get("seconds") or 5)
         if place == "rain":
             await self.rain(loaders, size, seconds)
@@ -625,7 +625,7 @@ class Actions:
 
     # ------------------------------------------------------------------ Stream Core reactions
 
-    async def play_reaction(self, data: dict, size: float = 0.22, flinch: bool = True) -> bool:
+    async def play_reaction(self, data: dict, size: float = 0.35, flinch: bool = True) -> bool:
         """Play one of Stream Core's chat reactions on the model (core/reactions.py packet ``data``):
         thrown things fly at the head (a splat / stick sticks there for a while), rains and confetti
         fall and pile up, FLASHBANG whites the screen out, police lights flash red and blue, cheers

@@ -45,7 +45,7 @@
     emotebomb: { name: "Emote bomb", cooldown_sec: 5, when: { type: "emotes", min_emotes: 3 },
       steps: [{ do: "picture", source: "emotes", place: "rain", count: 6, size: 0.15, seconds: 4 }] },
     throwme: { name: "!throw", cooldown_sec: 10, reply: "{name} threw themselves at the model!",
-      when: { type: "command", word: "throw" }, steps: [{ do: "picture", source: "avatar", place: "throw", size: 0.2 }, { do: "face", face: "flinch" }] },
+      when: { type: "command", word: "throw" }, steps: [{ do: "picture", source: "avatar", place: "throw", size: 0.35 }, { do: "face", face: "flinch" }] },
     hat: { name: "!hat (subs)", cooldown_sec: 30, when: { type: "command", word: "hat", who: "subs" },
       steps: [{ do: "picture", source: "emoji", emoji: "👑", place: "stick", size: 0.2, seconds: 30 }] },
     hair: { name: "!hair <colour>", cooldown_sec: 20, reply: "{name} dyed the model's hair!",
@@ -333,7 +333,7 @@
       return `<select data-f="source">${options(data.choices.picture_sources, src, (v) => SOURCE_LABELS[v] || v)}</select>${pick}
         <select data-f="place">${options(data.choices.picture_places, s.place || "throw", (v) => PICTURE_PLACES[v] || v)}</select>
         <label>how many <input type="number" data-f="count" min="1" max="20" step="1" value="${esc(s.count ?? 1)}" /></label>
-        <label>size <input type="number" data-f="size" min="0.05" max="1" step="0.05" value="${esc(s.size ?? 0.2)}" /></label>` +
+        <label>size <input type="number" data-f="size" min="0.05" max="1" step="0.05" value="${esc(s.size ?? 0.35)}" /></label>` +
         (s.place && s.place !== "throw" ? `<label>stays <input type="number" data-f="seconds" min="0.5" max="300" step="0.5" value="${esc(s.seconds ?? 5)}" /> s</label>` : "");
     }
     if (s.do === "face") return `<select data-f="face">${options(data.choices.faces, s.face || "flinch", (v) => FACE_LABELS[v] || v)}</select>`;
