@@ -100,7 +100,10 @@ class RuleTests(unittest.TestCase):
 
 # ---------------------------------------------------------------- full runs
 
-class PluginRunTests(unittest.IsolatedAsyncioTestCase):
+class RunHarness(unittest.IsolatedAsyncioTestCase):
+    """A real Stream Core plugin manager, bus and store around the plugin, and a pretend VTS. No tests
+    of its own: PluginRunTests here and test_round2.py build on it."""
+
     async def asyncSetUp(self):
         plugin_manifest.reset_cache()
         self.addCleanup(plugin_manifest.reset_cache)
@@ -130,7 +133,8 @@ class PluginRunTests(unittest.IsolatedAsyncioTestCase):
     async def start(self):
         await self.mgr.start_enabled()
         plugin = self.mgr.games["vtubestudio"]
-        await self.wait_for(lambda: plugin.client.connected)
+        # signed in AND the after-connect reading of VTS's lists done (it runs after "connected")
+        await self.wait_for(lambda: plugin.client.connected and plugin.lists.get("at"))
         return plugin
 
     @staticmethod
@@ -145,6 +149,8 @@ class PluginRunTests(unittest.IsolatedAsyncioTestCase):
         """Wait until every running rule has finished."""
         await self.wait_for(lambda: all(t.done() for t in plugin._running_rules))
 
+
+class PluginRunTests(RunHarness):
     def test_manifest_and_defaults(self):
         m = plugin_manifest.find("vtubestudio")
         self.assertEqual(m.error, "")

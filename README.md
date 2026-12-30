@@ -16,7 +16,7 @@ them; install only what you use.
 | Feature | Core plugin | |
 |---------|-------------|-|
 | Gamer Stonks | [plugins/stonks](plugins/stonks/) | Points stock market: tickers, `!buy` / `!sell`, dividends from game vaults, ticker overlays. Was built into Core as the Fridge Market. |
-| VTube Studio | [plugins/vtubestudio](plugins/vtubestudio/) | Chat commands, chat words and alerts from Twitch, YouTube and Kick set off VTube Studio hotkeys, expressions, model moves, tints and thrown items. Talks to VTube Studio's own plugin API on your PC (port 8001). |
+| VTube Studio | [plugins/vtubestudio](plugins/vtubestudio/) | Chat commands, chat words and alerts from Twitch, YouTube and Kick set off VTube Studio hotkeys, expressions, model moves, tints, thrown items, thrown emotes / profile pictures, faces (flinch, headpat), wind and screen effects; Stream Core's reactions play on the model too. Talks to VTube Studio's own plugin API on your PC (port 8001). |
 
 ## Installing a game, Gamer Stonks or VTube Studio
 

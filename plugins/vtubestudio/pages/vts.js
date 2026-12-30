@@ -7,8 +7,13 @@
    (it would throw away what is being typed).
 
    A rule here has the shape rules.py clean_rule keeps; the server cleans everything again, so this
-   file only helps build it. Keep STEP_LABELS / MOVE_LABELS / PLACE_LABELS in step with rules.py
-   STEP_TYPES / MOVES / ITEM_PLACES and actions.py. */
+   file only helps build it. Keep STEP_LABELS / MOVE_LABELS / PLACE_LABELS / SOURCE_LABELS /
+   FACE_LABELS / EFFECT_LABELS in step with rules.py STEP_TYPES / MOVES / PICTURE_PLACES /
+   PICTURE_SOURCES / FACES / EFFECTS and actions.py. IDEAS are ready-made rules for "Start from an idea".
+
+   Stream Core's own lists are read through Core's admin API: the reactions (GET /api/admin/reactions,
+   for "A Stream Core reaction") and the reaction pictures / Stored files (GET /api/admin/reactions/images,
+   for "Throw a picture"); both only when the editor needs them. */
 (() => {
   const $ = (id) => document.getElementById(id);
   const { api, escapeHtml: esc, resize } = window.StreamCore;
@@ -17,14 +22,50 @@
     hotkey: "Press a VTube Studio hotkey",
     expression: "Switch an expression on or off",
     move: "Move the model",
-    tint: "Colour the model",
-    item: "Throw or drop an item",
+    face: "Make a face (flinch, headpat …)",
+    tint: "Colour the model or a part",
+    item: "Throw, stick or drop a VTube Studio item",
+    picture: "Throw an emote or picture",
+    wind: "Blow the hair (wind)",
+    effect: "Screen effect",
+    model: "Switch to another model",
+    clear: "Take stuck things off the model",
     wait: "Wait",
   };
+  const SOURCE_LABELS = { emotes: "The emotes in the chat line", avatar: "The chatter's profile picture",
+    picture: "One of your reaction pictures / Stored files", emoji: "An emoji", reaction: "The reaction's own picture" };
+  const PICTURE_PLACES = { throw: "Throw it at the model", stick: "Stick it on the model", rain: "Rain down and pile up",
+    random: "Drop it somewhere", top: "Along the top", center: "In the middle" };
+  const FACE_LABELS = { flinch: "Flinch (hit)", headpat: "Headpat", boop: "Boop (blink)", nod: "Nod", no: "Shake head (no)",
+    surprised: "Surprised" };
+  const EFFECT_LABELS = { flash: "White-out flash", glitch: "Glitch", chaos: "Random chaos", preset: "One of your effect presets" };
+  const CLICK_LABELS = { left: "Left click", right: "Right click", any: "Any click" };
+  // "Start from an idea": ready-made rules (the server cleans them like any other)
+  const IDEAS = {
+    emotebomb: { name: "Emote bomb", cooldown_sec: 5, when: { type: "emotes", min_emotes: 3 },
+      steps: [{ do: "picture", source: "emotes", place: "rain", count: 6, size: 0.15, seconds: 4 }] },
+    throwme: { name: "!throw", cooldown_sec: 10, reply: "{name} threw themselves at the model!",
+      when: { type: "command", word: "throw" }, steps: [{ do: "picture", source: "avatar", place: "throw", size: 0.2 }, { do: "face", face: "flinch" }] },
+    hat: { name: "!hat (subs)", cooldown_sec: 30, when: { type: "command", word: "hat", who: "subs" },
+      steps: [{ do: "picture", source: "emoji", emoji: "👑", place: "stick", size: 0.2, seconds: 30 }] },
+    hair: { name: "!hair <colour>", cooldown_sec: 20, reply: "{name} dyed the model's hair!",
+      when: { type: "command", word: "hair", cost: 100 }, steps: [{ do: "tint", color: "#ff7ac8", parts: "hair", from_chat: true, seconds: 60 }] },
+    headpat: { name: "Click: headpat", when: { type: "click", button_click: "left" }, steps: [{ do: "face", face: "headpat" }, { do: "clear" }] },
+    raidwind: { name: "Raid: hair blows", when: { type: "alert", kinds: ["raid"] },
+      steps: [{ do: "wind", strength: 90, seconds: 8 }, { do: "move", move: "hop" }] },
+    bigflash: { name: "Big cheer: flash", when: { type: "alert", kinds: ["bits", "superchat", "donation", "kicks"], min_amount: 500 },
+      steps: [{ do: "effect", effect: "flash", seconds: 1.5 }, { do: "face", face: "surprised" }] },
+  };
+  const IDEA_LABELS = { emotebomb: "Emote bomb: 3+ emotes in a line rain down", throwme: "!throw: the chatter's picture flies at you",
+    hat: "!hat: subs stick a crown on you for 30 s", hair: "!hair pink: chat dyes your hair (100 points)",
+    headpat: "Clicking the model gives a headpat and brushes things off", raidwind: "A raid blows your hair",
+    bigflash: "A big cheer whites the screen out" };
   const MOVE_LABELS = { shake: "Shake", hop: "Hop", spin: "Spin around", zoom: "Zoom in and back",
     wobble: "Wobble", home: "Go home (remembered position)" };
-  const PLACE_LABELS = { throw: "Throw it at the model", random: "Drop it somewhere", top: "Along the top", center: "In the middle" };
-  const WHEN_LABELS = { command: "A chat command", chat: "Words in chat", alert: "A stream alert", button: "Only a button (Live page)" };
+  const PLACE_LABELS = { throw: "Throw it at the model", stick: "Stick it on the model", random: "Drop it somewhere",
+    top: "Along the top", center: "In the middle" };
+  const WHEN_LABELS = { command: "A chat command", chat: "Words in chat", emotes: "Emotes in chat", alert: "A stream alert",
+    reaction: "A Stream Core reaction (🍅, !tomato …)", click: "A click on the model", button: "Only a button (Live page)" };
   const WHO_LABELS = { everyone: "Everyone", subs: "Subscribers / members", mods: "Mods only" };
   const PLATFORMS = { twitch: "Twitch", youtube: "YouTube", kick: "Kick" };
   // Plain names for Stream Core's alert kinds (core/alerts.py KINDS labels)
@@ -35,6 +76,24 @@
 
   let data = null;         // last GET /api/vtubestudio/status
   let draft = null;        // the rule being edited (null = editor closed)
+  let coreReactions = null;   // [{id, label}] from Core, read when the editor first needs them
+  let corePictures = null;    // [{name, url}] reaction pictures / Stored files, likewise
+
+  async function needCoreLists() {
+    if (coreReactions === null) {
+      try {
+        const r = await api("/api/admin/reactions");
+        coreReactions = ((r.reactions && r.reactions.entries) || []).map((e) => ({ id: e.id, label: e.label || e.id }));
+      } catch (e) { coreReactions = []; }
+    }
+    if (corePictures === null) {
+      try {
+        const r = await api("/api/admin/reactions/images");
+        corePictures = (r.images || []).filter((i) => /^\/(media|reactions\/images)\//.test(i.url || ""))
+          .map((i) => ({ name: i.name, url: i.url }));
+      } catch (e) { corePictures = []; }
+    }
+  }
 
   // ---------------------------------------------------------------- loading
 
@@ -50,6 +109,7 @@
     renderConn();
     renderRules();
     renderRecent();
+    renderLive();
     resize();
   }
 
@@ -61,6 +121,9 @@
     $("conn-text").textContent = text;
     $("ask").hidden = s !== "denied";
     $("first-time").hidden = s === "connected";
+    // Emotes / pictures need VTS's second Allow ("load custom images"); only asked from this button,
+    // because VTS refuses every item while its Allow window is open
+    $("pictures-line").hidden = !(s === "connected" && data.pictures_ok === false);
     const l = data.lists;
     $("model-line").textContent = s === "connected"
       ? `${l.hotkeys.length} hotkeys, ${l.expressions.length} expressions, ${l.items.length} items in VTube Studio` : "";
@@ -74,6 +137,9 @@
     let t;
     if (w.type === "command") t = `!${w.word}`;
     else if (w.type === "chat") t = `“${w.word}” in chat`;
+    else if (w.type === "emotes") t = `${w.min_emotes || 1}+ emotes in a chat line`;
+    else if (w.type === "reaction") t = (w.reactions || []).length ? `Reaction ${w.reactions.join(", ")}` : "Any Stream Core reaction";
+    else if (w.type === "click") t = `${CLICK_LABELS[w.button_click] || "Click"} on the model`;
     else if (w.type === "alert") {
       t = (w.kinds || []).length ? w.kinds.map((k) => KIND_LABELS[k] || k).join(", ") : "Any alert";
       if (w.min_amount) t += ` of ${w.min_amount} or more`;
@@ -93,8 +159,19 @@
     if (s.do === "hotkey") return `hotkey ${hotkeyName(s.hotkey, s.label)}`;
     if (s.do === "expression") return `${s.on ? "" : "un-"}${s.file.replace(/\.exp3\.json$/i, "")}${s.seconds ? ` for ${s.seconds} s` : ""}`;
     if (s.do === "move") return (MOVE_LABELS[s.move] || s.move).toLowerCase();
-    if (s.do === "tint") return `tint ${s.color} for ${s.seconds} s`;
-    if (s.do === "item") return `${s.place === "throw" ? "throw" : "drop"} ${s.file}`;
+    if (s.do === "tint") return `tint ${(s.parts || []).length ? s.parts.join("/") + " " : ""}${s.from_chat ? "(chat's colour, else " + s.color + ")" : s.color} for ${s.seconds} s`;
+    if (s.do === "item") return `${s.place === "throw" ? "throw" : s.place === "stick" ? "stick" : "drop"} ${s.file}`;
+    if (s.do === "picture") {
+      const what = s.source === "emoji" ? s.emoji : s.source === "picture" ? (s.name || "a picture") :
+        { emotes: "the emotes", avatar: "their picture", reaction: "the reaction's picture" }[s.source];
+      const how = { throw: "throw", stick: "stick", rain: "rain", random: "drop", top: "drop", center: "drop" }[s.place] || "throw";
+      return `${how} ${what}${s.count > 1 ? " ×" + s.count : ""}`;
+    }
+    if (s.do === "face") return (FACE_LABELS[s.face] || s.face).toLowerCase();
+    if (s.do === "wind") return `wind ${s.strength} for ${s.seconds} s`;
+    if (s.do === "effect") return `${s.effect === "preset" ? s.preset : (EFFECT_LABELS[s.effect] || s.effect).toLowerCase()} for ${s.seconds} s`;
+    if (s.do === "model") return `switch to ${s.label || s.model}`;
+    if (s.do === "clear") return "take stuck things off";
     if (s.do === "wait") return `wait ${s.seconds} s`;
     return s.do;
   }
@@ -172,6 +249,12 @@
     $("conn-dot").className = "vts-dot bad";
   }
 
+  function renderLive() {
+    const v = (data.live && data.live.values) || {};
+    $("live-values").textContent = data.settings.live_numbers
+      ? Object.keys(v).map((k) => `${k} ${v[k]}`).join(" · ") : "Off.";
+  }
+
   function renderRecent() {
     const rows = data.last_fired || [];
     $("recent").innerHTML = rows.length ? rows.map((f) => `<li><span class="muted">${new Date(f.at * 1000).toLocaleTimeString()}</span>
@@ -182,12 +265,14 @@
   // ---------------------------------------------------------------- the editor
 
   const blankRule = () => ({ id: "", name: "", enabled: true, button: false, cooldown_sec: 10, reply: "",
-    when: { type: "command", word: "", who: "everyone", cost: 0, platforms: [], kinds: [], min_amount: 0 },
+    when: { type: "command", word: "", who: "everyone", cost: 0, platforms: [], kinds: [], min_amount: 0,
+      min_emotes: 3, reactions: [], button_click: "left" },
     steps: [{ do: "hotkey", hotkey: "", label: "" }] });
 
-  function openEditor(rule) {
+  async function openEditor(rule) {
     draft = JSON.parse(JSON.stringify(rule || blankRule()));
     draft.when = { ...blankRule().when, ...draft.when };
+    await needCoreLists();
     renderEditor();
     $("editor").hidden = false;
     $("add").hidden = true;
@@ -229,14 +314,53 @@
     }
     if (s.do === "move") return `<select data-f="move">${options(data.choices.moves, s.move || "shake", (v) => MOVE_LABELS[v] || v)}</select>`;
     if (s.do === "tint") {
+      const parts = Array.isArray(s.parts) ? s.parts.join(", ") : (s.parts || "");
+      const cmd = draft && draft.when.type === "command";
       return `<input type="color" data-f="color" value="${esc(s.color || "#ff5a5a")}" aria-label="Colour" />
-        <label>for <input type="number" data-f="seconds" min="0.5" max="300" step="0.5" value="${esc(s.seconds ?? 5)}" /> s</label>`;
+        <label>for <input type="number" data-f="seconds" min="0.5" max="300" step="0.5" value="${esc(s.seconds ?? 5)}" /> s</label>
+        <label>only parts named <input type="text" data-f="parts" maxlength="120" value="${esc(parts)}" placeholder="whole model" /></label>
+        ${cmd ? `<label class="check"><input type="checkbox" data-f="from_chat" ${s.from_chat ? "checked" : ""} /> colour typed after the command</label>` : ""}`;
     }
+    if (s.do === "picture") {
+      const src = s.source || "emotes";
+      let pick = "";
+      if (src === "picture") {
+        pick = vtsSelect("url", (corePictures || []).map((p) => ({ value: p.url, label: p.name })), s.url,
+          (corePictures || []).length ? "Pick a picture…" : "No pictures (add some under Reactions)");
+      } else if (src === "emoji") {
+        pick = `<select data-f="emoji">${options(data.choices.emoji, s.emoji || "🍅")}</select>`;
+      }
+      return `<select data-f="source">${options(data.choices.picture_sources, src, (v) => SOURCE_LABELS[v] || v)}</select>${pick}
+        <select data-f="place">${options(data.choices.picture_places, s.place || "throw", (v) => PICTURE_PLACES[v] || v)}</select>
+        <label>how many <input type="number" data-f="count" min="1" max="20" step="1" value="${esc(s.count ?? 1)}" /></label>
+        <label>size <input type="number" data-f="size" min="0.05" max="1" step="0.05" value="${esc(s.size ?? 0.2)}" /></label>` +
+        (s.place && s.place !== "throw" ? `<label>stays <input type="number" data-f="seconds" min="0.5" max="300" step="0.5" value="${esc(s.seconds ?? 5)}" /> s</label>` : "");
+    }
+    if (s.do === "face") return `<select data-f="face">${options(data.choices.faces, s.face || "flinch", (v) => FACE_LABELS[v] || v)}</select>`;
+    if (s.do === "wind") {
+      return `<label>strength <input type="number" data-f="strength" min="0" max="100" step="5" value="${esc(s.strength ?? 80)}" /></label>
+        <label>for <input type="number" data-f="seconds" min="1" max="60" step="1" value="${esc(s.seconds ?? 5)}" /> s</label>
+        <span class="field-help">needs a model with physics</span>`;
+    }
+    if (s.do === "effect") {
+      const presets = data.lists.presets || [];
+      return `<select data-f="effect">${options(data.choices.effects, s.effect || "flash", (v) => EFFECT_LABELS[v] || v)}</select>` +
+        (s.effect === "preset" ? vtsSelect("preset", presets.map((p) => ({ value: p, label: p })), s.preset,
+          presets.length ? "Pick a preset…" : "No presets saved in VTube Studio") : "") +
+        `<label>for <input type="number" data-f="seconds" min="0.5" max="60" step="0.5" value="${esc(s.seconds ?? 2)}" /> s</label>`;
+    }
+    if (s.do === "model") {
+      return vtsSelect("model", (data.lists.models || []).map((m) => ({ value: m.id, label: m.name })), s.model,
+        (data.lists.models || []).length ? "Pick a model…" : "No models (connect VTube Studio)");
+    }
+    if (s.do === "clear") return '<span class="field-help">everything thrown that is still stuck on the model comes off</span>';
     if (s.do === "item") {
       return vtsSelect("file", L.items.map((i) => ({ value: i.file, label: i.file })), s.file,
         L.items.length ? "Pick an item…" : "No items (add some in VTube Studio's Items folder)") +
         `<select data-f="place">${options(data.choices.places, s.place || "throw", (v) => PLACE_LABELS[v] || v)}</select>
          <label>size <input type="number" data-f="size" min="0.05" max="1" step="0.05" value="${esc(s.size ?? 0.32)}" /></label>` +
+        (s.place === "stick" ? `<label>on parts named <input type="text" data-f="parts" maxlength="120"
+          value="${esc(Array.isArray(s.parts) ? s.parts.join(", ") : (s.parts || ""))}" placeholder="anywhere" /></label>` : "") +
         (s.place && s.place !== "throw" ? `<label>stays <input type="number" data-f="seconds" min="0.5" max="300" step="0.5" value="${esc(s.seconds ?? 4)}" /> s</label>` : "");
     }
     if (s.do === "wait") return `<label><input type="number" data-f="seconds" min="0.1" max="30" step="0.1" value="${esc(s.seconds ?? 1)}" /> s</label>`;
@@ -246,7 +370,8 @@
   function renderEditor() {
     const d = draft;
     const w = d.when;
-    const chatty = w.type === "command" || w.type === "chat";
+    const chatty = w.type === "command" || w.type === "chat" || w.type === "emotes";
+    const fromChat = w.type !== "button" && w.type !== "click";
     const kinds = data.choices.alert_kinds;
     $("editor").innerHTML = `
       <h4>${d.id ? "Change rule" : "New rule"}</h4>
@@ -255,6 +380,9 @@
         <label>Sets it off <select data-r="when.type">${options(Object.keys(WHEN_LABELS), w.type, (v) => WHEN_LABELS[v])}</select></label>
         ${w.type === "command" ? `<label>Command <span class="vts-bang">!<input type="text" data-r="when.word" maxlength="30" value="${esc(w.word || "")}" placeholder="boop" /></span></label>` : ""}
         ${w.type === "chat" ? `<label>Words <input type="text" data-r="when.word" maxlength="60" value="${esc(w.word || "")}" placeholder="good morning" /></label>` : ""}
+        ${w.type === "emotes" ? `<label>At least this many emotes <input type="number" data-r="when.min_emotes" min="1" max="50" step="1" value="${esc(w.min_emotes || 1)}" /></label>` : ""}
+        ${w.type === "click" ? `<label>Which click <select data-r="when.button_click">${options(Object.keys(CLICK_LABELS), w.button_click || "left", (v) => CLICK_LABELS[v])}</select>
+          <span class="field-help">a click on the model in VTube Studio</span></label>` : ""}
         ${chatty ? `<label>Who <select data-r="when.who">${options(Object.keys(WHO_LABELS), w.who || "everyone", (v) => WHO_LABELS[v])}</select></label>
           <label>Points it costs <input type="number" data-r="when.cost" min="0" step="10" value="${esc(w.cost || 0)}" /></label>` : ""}
         ${w.type === "alert" ? `<label>Smallest amount <input type="number" data-r="when.min_amount" min="0" step="1" value="${esc(w.min_amount || 0)}" />
@@ -263,7 +391,9 @@
       </div>
       ${w.type === "alert" ? `<fieldset class="vts-checks"><legend>Which alerts <span class="field-help">none ticked = any</span></legend>
         ${kinds.map((k) => `<label class="check"><input type="checkbox" data-kind="${esc(k)}" ${(w.kinds || []).includes(k) ? "checked" : ""} /> ${esc(KIND_LABELS[k] || k)}</label>`).join("")}</fieldset>` : ""}
-      ${w.type !== "button" ? `<fieldset class="vts-checks"><legend>Platforms <span class="field-help">none ticked = all</span></legend>
+      ${w.type === "reaction" ? `<fieldset class="vts-checks"><legend>Which reactions <span class="field-help">none ticked = any; this rule then plays instead of the automatic look</span></legend>
+        ${(coreReactions || []).map((r) => `<label class="check"><input type="checkbox" data-react="${esc(r.id)}" ${(w.reactions || []).includes(r.id) ? "checked" : ""} /> ${esc(r.label)}</label>`).join("") || '<span class="muted">No reactions set up in Stream Core.</span>'}</fieldset>` : ""}
+      ${fromChat && w.type !== "reaction" ? `<fieldset class="vts-checks"><legend>Platforms <span class="field-help">none ticked = all</span></legend>
         ${Object.keys(PLATFORMS).map((p) => `<label class="check"><input type="checkbox" data-plat="${p}" ${(w.platforms || []).includes(p) ? "checked" : ""} /> ${PLATFORMS[p]}</label>`).join("")}</fieldset>` : ""}
 
       <h4>The model does</h4>
@@ -280,7 +410,7 @@
       <button type="button" id="step-add" ${d.steps.length >= 8 ? "disabled" : ""}>Add a step</button>
 
       <div class="vts-grid">
-        ${w.type !== "button" ? `<label class="wide">Chat line (optional) <input type="text" data-r="reply" maxlength="200" value="${esc(d.reply)}" placeholder="{name} booped the model!" />
+        ${fromChat ? `<label class="wide">Chat line (optional) <input type="text" data-r="reply" maxlength="200" value="${esc(d.reply)}" placeholder="{name} booped the model!" />
           <span class="field-help">{name} = who set it off</span></label>` : ""}
         <label class="check"><input type="checkbox" data-r="button" ${d.button ? "checked" : ""} /> Show a button for it on the Live page</label>
       </div>
@@ -311,6 +441,10 @@
       const set = new Set(draft.when.kinds || []);
       el.checked ? set.add(el.dataset.kind) : set.delete(el.dataset.kind);
       draft.when.kinds = [...set];
+    } else if (el.dataset.react) {
+      const set = new Set(draft.when.reactions || []);
+      el.checked ? set.add(el.dataset.react) : set.delete(el.dataset.react);
+      draft.when.reactions = [...set];
     } else if (el.dataset.plat) {
       const set = new Set(draft.when.platforms || []);
       el.checked ? set.add(el.dataset.plat) : set.delete(el.dataset.plat);
@@ -324,8 +458,9 @@
         return;
       }
       s[el.dataset.f] = el.dataset.f === "on" ? el.value === "true" : readField(el);
-      if (el.dataset.f === "hotkey") s.label = el.selectedOptions[0] ? el.selectedOptions[0].textContent : "";
-      if (el.dataset.f === "place") renderEditor();
+      if (el.dataset.f === "hotkey" || el.dataset.f === "model") s.label = el.selectedOptions[0] ? el.selectedOptions[0].textContent : "";
+      if (el.dataset.f === "url") s.name = el.selectedOptions[0] ? el.selectedOptions[0].textContent : "";
+      if (["place", "source", "effect"].includes(el.dataset.f)) renderEditor();
     }
   });
 
@@ -366,6 +501,24 @@
   });
 
   $("add").addEventListener("click", () => openEditor(null));
+  $("idea").innerHTML = `<option value="">Start from an idea…</option>` +
+    Object.keys(IDEAS).map((k) => `<option value="${k}">${esc(IDEA_LABELS[k])}</option>`).join("");
+  $("idea").addEventListener("change", () => {
+    const k = $("idea").value;
+    $("idea").value = "";
+    if (!IDEAS[k]) return;
+    const base = blankRule();
+    openEditor({ ...base, ...JSON.parse(JSON.stringify(IDEAS[k])), when: { ...base.when, ...IDEAS[k].when } });
+  });
+
+  $("allow-pictures").addEventListener("click", async () => {
+    $("pictures-text").textContent = "Press Allow in VTube Studio (a window opened there)…";
+    try {
+      const r = await api("/api/vtubestudio/allow-pictures", { method: "POST" });
+      $("pictures-text").textContent = r.pictures_ok ? "Allowed." : "VTube Studio said no. Press the button to ask again.";
+    } catch (e) { $("pictures-text").textContent = String(e.message || e); }
+    load();
+  });
 
   // ---------------------------------------------------------------- the rest
 
@@ -393,14 +546,24 @@
   // "More settings": the two page fields of plugin.json, saved through Core (live, no restart)
   $("more").addEventListener("toggle", () => {
     if (!$("more").open || !data) return;
-    $("set-announce").checked = !!data.settings.announce;
-    $("set-max").value = data.settings.max_running;
+    const st = data.settings;
+    $("set-announce").checked = !!st.announce;
+    $("set-max").value = st.max_running;
+    $("set-reactions").value = st.reactions;
+    $("set-reaction-size").value = st.reaction_size;
+    $("set-brb").value = st.brb_after_sec;
+    $("set-brb-line").value = st.brb_line;
+    $("set-live").checked = !!st.live_numbers;
+    $("set-wind").checked = !!st.hype_wind;
     resize();
   });
   $("save-settings").addEventListener("click", async () => {
     try {
       await api("/api/admin/plugins/vtubestudio/settings", { method: "PUT", body: JSON.stringify({ values: {
-        announce: $("set-announce").checked, max_running: $("set-max").value } }) });
+        announce: $("set-announce").checked, max_running: $("set-max").value,
+        reactions: $("set-reactions").value, reaction_size: $("set-reaction-size").value,
+        brb_after_sec: $("set-brb").value, brb_line: $("set-brb-line").value,
+        live_numbers: $("set-live").checked, hype_wind: $("set-wind").checked } }) });
       $("settings-status").textContent = "Saved";
       load();
     } catch (e) { $("settings-status").textContent = String(e.message || e); }

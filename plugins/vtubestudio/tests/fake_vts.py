@@ -3,7 +3,10 @@ A pretend VTube Studio plugin API for the tests (and for trying the dashboard pa
 
 It speaks the same JSON envelope as the real one (vts.py) for the requests the plugin sends, keeps
 every request it got in ``requests`` (message type + data), and has one model with two hotkeys, two
-expressions and two items. ``deny = True`` makes it answer the approval request with Deny (error 50).
+expressions, two items, two models to switch to, ArtMeshes named like hair / eyes and one effect preset.
+``deny = True`` makes it answer the approval request with Deny (error 50); ``pictures_granted`` is the
+"load custom images" permission (``grant_on_ask`` = press Allow when asked); ``has_physics = False``
+answers physics requests like a model without physics (error 701). ``send_event`` pushes a VTS event.
 
 Run on its own:  python -m plugins.vtubestudio.tests.fake_vts 8001   (from flavr-game-plugins, with
 Stream Core on the path like conftest.py does), then point the plugin at 127.0.0.1:8001.
@@ -30,6 +33,10 @@ class FakeVTS:
         self.server = None
         self.port = 0
         self.clients: set = set()
+        self.pictures_granted = False
+        self.grant_on_ask = True
+        self.has_physics = True
+        self.custom_files: dict[str, str] = {}      # our name -> generated name (like VTS's temp files)
 
     async def start(self, port: int = 0) -> int:
         self.server = await websockets.serve(self._handle, "127.0.0.1", port)
@@ -45,6 +52,12 @@ class FakeVTS:
         """Close every connection, like quitting VTube Studio."""
         for ws in list(self.clients):
             await ws.close()
+
+    async def send_event(self, name: str, data: dict) -> None:
+        """Push one event to every connection (ModelClickedEvent, TrackingStatusChangedEvent ...)."""
+        for ws in list(self.clients):
+            await ws.send(json.dumps({"apiName": "VTubeStudioPublicAPI", "apiVersion": "1.0", "timestamp": 0,
+                                      "requestID": "event", "messageType": name, "data": data}))
 
     def of_type(self, kind: str) -> list[dict]:
         return [d for t, d in self.requests if t == kind]
@@ -106,12 +119,50 @@ class FakeVTS:
                     self.position[k] = data[k]
             return {}, "MoveModelResponse"
         if kind == "ItemLoadRequest":
+            name = data.get("fileName")
+            if data.get("customDataBase64"):
+                if not self.pictures_granted:
+                    return err(1100, "This request requires the LoadCustomImagesAsItems permission")
+                self.custom_files[name] = "generated-" + str(len(self.custom_files) + 1) + "." + name.rsplit(".", 1)[-1]
+                name = self.custom_files[name]
+            elif name not in ("tomato.png", "heart.gif") and name not in self.custom_files.values():
+                return err(756, "item file not found")
             self.items_loaded += 1
-            return {"instanceID": f"inst{self.items_loaded}", "fileName": data.get("fileName")}, "ItemLoadResponse"
+            return {"instanceID": f"inst{self.items_loaded}", "fileName": name}, "ItemLoadResponse"
+        if kind == "PermissionRequest":
+            if data.get("requestedPermission") == "LoadCustomImagesAsItems" and self.grant_on_ask:
+                self.pictures_granted = True
+            return {"grantSuccess": self.pictures_granted if data.get("requestedPermission") else False,
+                    "requestedPermission": data.get("requestedPermission") or "",
+                    "permissions": [{"name": "LoadCustomImagesAsItems", "granted": self.pictures_granted}]}, "PermissionResponse"
+        if kind == "AvailableModelsRequest":
+            return {"numberOfModels": 2, "availableModels": [{"modelID": "m1", "modelName": "Test Fox"},
+                                                             {"modelID": "m2", "modelName": "Test Fox Winter"}]}, "AvailableModelsResponse"
+        if kind == "ModelLoadRequest":
+            return {"modelID": data.get("modelID")}, "ModelLoadResponse"
+        if kind == "PostProcessingListRequest":
+            return {"postProcessingSupported": True, "postProcessingActive": False, "presetIsActive": False,
+                    "activePreset": "", "postProcessingPresets": ["Party"] if data.get("fillPostProcessingPresetsArray") else [],
+                    "postProcessingEffects": [{"enumID": "Bloom", "configEntries": [
+                        {"enumID": "Bloom_Strength", "type": "Float", "floatValue": 0.5, "floatDefault": 0.0},
+                        {"enumID": "Bloom_MainIntensity", "type": "Float", "floatValue": 0.3, "floatDefault": 0.3}]}]
+                    if data.get("fillPostProcessingEffectsArray") else []}, "PostProcessingListResponse"
+        if kind == "SetCurrentModelPhysicsRequest":
+            if not self.has_physics:
+                return err(701, "The loaded model has no physics setup or an invalid physics file.")
+            return {}, "SetCurrentModelPhysicsResponse"
+        if kind == "ArtMeshListRequest":
+            return {"modelLoaded": True, "artMeshNames": ["hair_front", "hair_back", "eye_l", "face"]}, "ArtMeshListResponse"
+        if kind == "ColorTintRequest":
+            m = data.get("artMeshMatcher") or {}
+            names = ["hair_front", "hair_back", "eye_l", "face"]
+            n = len(names) if m.get("tintAll") else sum(1 for a in names if any(w in a for w in m.get("nameContains") or []))
+            return {"matchedArtMeshes": n}, "ColorTintResponse"
         if kind == "ItemMoveRequest":
             return {"movedItems": [{"itemInstanceID": i["itemInstanceID"], "success": True, "errorID": -1}
                                    for i in data.get("itemsToMove") or []]}, "ItemMoveResponse"
-        if kind in ("ItemUnloadRequest", "ColorTintRequest", "ExpressionActivationRequest", "EventSubscriptionRequest"):
+        if kind in ("ItemUnloadRequest", "ExpressionActivationRequest", "EventSubscriptionRequest", "ItemPinRequest",
+                    "InjectParameterDataRequest", "ParameterCreationRequest", "PostProcessingUpdateRequest"):
             return {}, kind.replace("Request", "Response")
         return err(7, "unknown request")
 

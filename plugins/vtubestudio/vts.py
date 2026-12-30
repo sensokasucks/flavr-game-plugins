@@ -94,6 +94,9 @@ class VTSClient:
         self._wake = asyncio.Event()       # ask_again() cuts the retry wait short
         self._may_ask = True               # False after Deny until ask_again()
         self._send_lock = asyncio.Lock()
+        # Goes up by one on every sign-in: VTS forgets custom pictures when it restarts, so actions.py
+        # drops the names it remembered when this changes
+        self.connection_number = 0
 
     @property
     def url(self) -> str:
@@ -139,6 +142,7 @@ class VTSClient:
                     try:
                         if await self._sign_in():
                             wait = RETRY_MIN_SEC
+                            self.connection_number += 1
                             self.state, self.detail = "connected", f"Connected to VTube Studio {self.vts_version}".strip()
                             log.info("VTube Studio: connected at %s", self.url)
                             if self._on_connected is not None:

@@ -12,6 +12,7 @@ sends X-Admin-Token: ctx.require_admin); while the plugin is off they answer 503
   POST /api/vtubestudio/rules/order     {"ids": [...]}
   POST /api/vtubestudio/fire            {"id"} run a saved rule now (Try / Live button)
   POST /api/vtubestudio/try-step        {"step": {...}} run one unsaved step (the editor's ▶ button)
+  POST /api/vtubestudio/allow-pictures  show VTS's "load custom images" Allow window (plugin.py check_pictures)
 """
 
 from __future__ import annotations
@@ -21,7 +22,10 @@ from typing import Any, Dict, Optional
 
 from fastapi import Body, Header, HTTPException
 
-from .rules import ALERT_KINDS, ITEM_PLACES, MOVES, clean_step
+from .actions import RunContext
+from .pictures import emoji_list
+from .rules import (ALERT_KINDS, CLICK_BUTTONS, EFFECTS, FACES, ITEM_PLACES, MOVES, PICTURE_PLACES, PICTURE_SOURCES,
+                    clean_step)
 from .vts import VTSError
 
 OFF = "VTube Studio is off (Settings → Plugins)"
@@ -53,8 +57,13 @@ def add_routes(router, get_running) -> None:
             "home": inst.actions.home,
             "last_fired": inst.last_fired,
             # the page's pickers: the same lists rules.py checks against
-            "choices": {"alert_kinds": list(ALERT_KINDS), "moves": list(MOVES), "places": list(ITEM_PLACES)},
-            "settings": {"announce": bool(inst._s().get("announce", True)), "max_running": inst._max_running()},
+            "choices": {"alert_kinds": list(ALERT_KINDS), "moves": list(MOVES), "places": list(ITEM_PLACES),
+                        "picture_places": list(PICTURE_PLACES), "picture_sources": list(PICTURE_SOURCES),
+                        "faces": list(FACES), "effects": list(EFFECTS), "click_buttons": list(CLICK_BUTTONS),
+                        "emoji": emoji_list()},
+            "settings": inst.page_settings(),
+            "pictures_ok": inst.pictures_ok,
+            "live": {"values": inst.live.values() if inst.live else {}, "face_found": inst.live.face_found if inst.live else True},
         }
 
     @router.post("/api/vtubestudio/refresh")
@@ -128,4 +137,20 @@ def add_routes(router, get_running) -> None:
         step = clean_step(payload.get("step"))
         if step is None:
             raise HTTPException(400, "Pick what this step should do first")
-        return await _wait(inst.actions.run([step]))
+        return await _wait(inst.actions.run([step], _try_context()))
+
+    @router.post("/api/vtubestudio/allow-pictures")
+    async def vts_allow_pictures(x_admin_token: Optional[str] = Header(default=None)):
+        inst = admin(x_admin_token)
+        connected(inst)
+        try:
+            ok = await inst.check_pictures(ask=True)
+        except VTSError as exc:
+            raise HTTPException(409, f"{exc}. Close VTube Studio's settings windows and try again.") from exc
+        return {"ok": bool(ok), "pictures_ok": ok}
+
+
+def _try_context() -> RunContext:
+    """What a Try from the page pretends set the step off: a tomato stands in for the chat line's emotes,
+    the chatter's picture or a reaction's picture, and a tint "from chat" gets "pink"."""
+    return RunContext(who="Try", words="pink", sample_emoji="🍅")
