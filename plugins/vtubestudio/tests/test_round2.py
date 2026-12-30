@@ -157,9 +157,17 @@ class Round2RunTests(RunHarness):
                   "params": {"object": "🍅", "impact": "splat", "stick_sec": 1}, "count": 1,
                   "from": {"platform": "kick", "id": "u1", "username": "fan", "display_name": "Fan"}}
         self.assertEqual(await self.bus.publish_reaction(tomato), 1)
-        await self.wait_for(lambda: self.fake.of_type("ItemPinRequest"), timeout=3)
+        # a lob (two moves: up, then down onto the head), then its splat in place of it, smeared down + faded
+        await self.wait_for(lambda: len(self.fake.of_type("ItemLoadRequest")) == 2, timeout=3)
+        thrown, splat = self.fake.of_type("ItemLoadRequest")
+        self.assertGreater(splat["size"], thrown["size"])
+        self.assertNotEqual(thrown["customDataBase64"], splat["customDataBase64"])
+        moves = self.fake.of_type("ItemMoveRequest")
+        self.assertGreater(moves[0]["itemsToMove"][0]["positionY"], moves[1]["itemsToMove"][0]["positionY"])   # the arc's high point
         await self.wait_for(lambda: self.fake.of_type("InjectParameterDataRequest"), timeout=3)   # the flinch
-        await self.wait_for(lambda: self.fake.of_type("ItemUnloadRequest"), timeout=4)             # comes off again
+        await self.wait_for(lambda: self.fake.of_type("ItemAnimationControlRequest"), timeout=3)  # fading
+        self.assertEqual(self.fake.of_type("ItemAnimationControlRequest")[0]["opacity"] < 1, True)
+        await self.wait_for(lambda: len(self.fake.of_type("ItemUnloadRequest")) >= 2, timeout=4)  # both gone again
         # "only when nothing else shows it": an overlay reaction is left alone, a "plugin" one plays
         self.cfg["vtubestudio"]["reactions"] = "fallback"
         self.assertEqual(await self.bus.publish_reaction({**tomato, "route": "overlay"}), 0)

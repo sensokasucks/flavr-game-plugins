@@ -40,7 +40,7 @@ big button on the Live page.
 ## Also (More settings on the page)
 
 - **Stream Core's reactions on the model**: always, only when nothing else can show them (no Stream Rooms,
-  an effect the overlay can't draw), or off. A tomato sticks to your face and you flinch, roses and confetti rain
+  an effect the overlay can't draw), or off. A tomato is lobbed at you, splats, smears down and fades while you flinch, roses and confetti rain
   down and pile up, FLASHBANG whites the screen out, police lights flash red and blue. Same rules, points and
   cooldowns as under Commands & reactions.
 - **When your face is gone**: after N seconds Stream Rooms' curtain closes (and an optional chat line goes to the

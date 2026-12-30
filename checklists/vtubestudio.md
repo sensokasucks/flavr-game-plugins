@@ -15,6 +15,9 @@ only while VTube Studio is connected.
 - [ ] The "load custom images" permission (`LoadCustomImagesAsItems`) is only ever asked from the page's
       **Allow pictures** button (`/api/vtubestudio/allow-pictures`); at connect it is only read. VTS refuses every item
       while that window is open (seen on Sen's PC 2026-12-30).
+- [ ] Splats are drawn here from the thrown picture (`pictures.splat_picture`, seeded by the picture so one copy per
+      picture); an item from VTS's Items folder has no splat and is just thrown. Fades use `ItemAnimationControlRequest`
+      opacity; the splat is always unloaded at the end.
 - [ ] Pictures sent to VTS fit its rules (`pictures.prepare`: PNG / JPG / GIF, 64..2048 px, under 5 MB) and have names
       from `pictures.vts_name`.
 - [ ] Reactions: `reactions` setting always / fallback / off; a reaction rule wins over the automatic look; the bus

@@ -56,7 +56,7 @@ MOVES = ("shake", "hop", "spin", "zoom", "wobble", "home")      # actions.py MOV
 # Where an item / picture goes (actions.py place_thing): stick = pinned to the model for a while
 # (it moves with the head), rain = several fall from the top and pile up at the bottom
 ITEM_PLACES = ("throw", "stick", "random", "top", "center")
-PICTURE_PLACES = ("throw", "stick", "rain", "random", "top", "center")
+PICTURE_PLACES = ("throw", "splat", "stick", "rain", "random", "top", "center")   # splat: pictures only (Sen 2026-12-30)
 # Pictures that aren't VTS items (pictures.py): the line's emotes, the chatter's profile picture, one
 # of Stream Core's reaction pictures / Stored files, a bundled emoji, or the picture of the reaction
 # that set the rule off

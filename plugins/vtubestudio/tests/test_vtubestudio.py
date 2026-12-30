@@ -260,8 +260,8 @@ class PluginRunTests(RunHarness):
         await plugin.actions.run([{"do": "item", "file": "heart.gif", "place": "throw", "size": 0.3, "seconds": 4}])
         await self.wait_for(lambda: self.fake.of_type("ItemUnloadRequest"), timeout=4)
         moves = self.fake.of_type("ItemMoveRequest")
-        self.assertEqual(len(moves), 2)                       # in to the head, then falling off
-        self.assertEqual(moves[1]["itemsToMove"][0]["positionY"], -1.5)
+        self.assertEqual(len(moves), 3)                       # up in an arc, down onto the head, then falling off
+        self.assertEqual(moves[2]["itemsToMove"][0]["positionY"], -1.5)
         self.assertTrue(self.fake.of_type("ItemLoadRequest")[0]["unloadWhenPluginDisconnects"])
 
     async def test_routes(self):

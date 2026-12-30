@@ -162,7 +162,8 @@ class FakeVTS:
             return {"movedItems": [{"itemInstanceID": i["itemInstanceID"], "success": True, "errorID": -1}
                                    for i in data.get("itemsToMove") or []]}, "ItemMoveResponse"
         if kind in ("ItemUnloadRequest", "ExpressionActivationRequest", "EventSubscriptionRequest", "ItemPinRequest",
-                    "InjectParameterDataRequest", "ParameterCreationRequest", "PostProcessingUpdateRequest"):
+                    "InjectParameterDataRequest", "ParameterCreationRequest", "PostProcessingUpdateRequest",
+                    "ItemAnimationControlRequest"):
             return {}, kind.replace("Request", "Response")
         return err(7, "unknown request")
 

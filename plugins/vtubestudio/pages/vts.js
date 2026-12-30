@@ -34,7 +34,7 @@
   };
   const SOURCE_LABELS = { emotes: "The emotes in the chat line", avatar: "The chatter's profile picture",
     picture: "One of your reaction pictures / Stored files", emoji: "An emoji", reaction: "The reaction's own picture" };
-  const PICTURE_PLACES = { throw: "Throw it at the model", stick: "Stick it on the model", rain: "Rain down and pile up",
+  const PICTURE_PLACES = { throw: "Throw it at the model", splat: "Splat on the model, smear down", stick: "Stick it on the model", rain: "Rain down and pile up",
     random: "Drop it somewhere", top: "Along the top", center: "In the middle" };
   const FACE_LABELS = { flinch: "Flinch (hit)", headpat: "Headpat", boop: "Boop (blink)", nod: "Nod", no: "Shake head (no)",
     surprised: "Surprised" };
@@ -164,7 +164,7 @@
     if (s.do === "picture") {
       const what = s.source === "emoji" ? s.emoji : s.source === "picture" ? (s.name || "a picture") :
         { emotes: "the emotes", avatar: "their picture", reaction: "the reaction's picture" }[s.source];
-      const how = { throw: "throw", stick: "stick", rain: "rain", random: "drop", top: "drop", center: "drop" }[s.place] || "throw";
+      const how = { throw: "throw", splat: "splat", stick: "stick", rain: "rain", random: "drop", top: "drop", center: "drop" }[s.place] || "throw";
       return `${how} ${what}${s.count > 1 ? " ×" + s.count : ""}`;
     }
     if (s.do === "face") return (FACE_LABELS[s.face] || s.face).toLowerCase();

@@ -25,6 +25,7 @@ import asyncio
 import hashlib
 import io
 import logging
+import math
 import re
 from collections import OrderedDict
 from pathlib import Path
@@ -216,6 +217,15 @@ class Pictures:
         self._locks.pop(key, None)
         return self._cache[key]
 
+    async def get_splat(self, *, url: str = "", emoji: str = "") -> tuple[bytes, str]:
+        """(PNG bytes, "png") of the splat made from the same picture get() gives (splat_picture),
+        kept in the same cache under "splat:" so a hundred tomatoes draw one splat."""
+        data, _ = await self.get(url=url, emoji=emoji)
+        key = "splat:" + hashlib.sha256(data).hexdigest()
+        if key not in self._cache:
+            self._remember(key, (await asyncio.to_thread(splat_picture, data), "png"))
+        return self._cache[key]
+
     async def _fetch(self, url: str) -> bytes:
         full = (self._core_url().rstrip("/") + url) if url.startswith("/") else bigger_emote_url(url)
         async with httpx.AsyncClient(timeout=FETCH_TIMEOUT_SEC, follow_redirects=False) as client:
@@ -241,3 +251,82 @@ class Pictures:
                 return bytes(buf)
         except httpx.HTTPError:
             return None
+
+
+# --------------------------------------------------------------------------- splats
+# Called by Pictures.get_splat (for actions.Actions._splat, the "splat" place and Stream Core's thrown
+# reactions). Drawn here from the thrown picture itself, so a tomato splats red and a green emote green.
+SPLAT_W, SPLAT_H = 320, 400     # px; taller than wide so the drips have room below the blob
+
+
+def splat_picture(data: bytes) -> bytes:
+    """A splat made from picture ``data`` (already prepare()d): a ragged blob in the picture's own
+    main colour with drips running down, and the picture squashed flat in the middle. Returns PNG
+    bytes VTS accepts (320 x 400). The same picture always gives the same splat (seeded by its hash),
+    so VTS keeps one copy per picture. Raises ValueError without Pillow."""
+    try:
+        from PIL import Image, ImageDraw, ImageFilter
+    except ImportError as exc:
+        raise ValueError("splats need Pillow") from exc
+    import random as _random
+    rnd = _random.Random(hashlib.sha256(data).digest())
+    src = Image.open(io.BytesIO(data))
+    src.seek(0)
+    src = src.convert("RGBA")
+    colour = _main_colour(src)
+    w, h, cx, cy = SPLAT_W, SPLAT_H, SPLAT_W // 2, int(SPLAT_H * 0.36)
+    blob = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(blob)
+    d.ellipse((cx - 88, cy - 62, cx + 88, cy + 62), fill=255)                 # the main splash
+    for _ in range(12):                                                      # ragged edge: lumps on the rim
+        ang = rnd.uniform(0, 6.283)
+        dist = rnd.uniform(70, 95)
+        r = rnd.uniform(12, 24)
+        x, y = cx + dist * math.cos(ang), cy + dist * 0.7 * math.sin(ang)
+        d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    for _ in range(10):                                                      # flung drops, apart from it
+        ang = rnd.uniform(0, 6.283)
+        dist = rnd.uniform(115, 150)
+        r = rnd.uniform(4, 10)
+        x, y = cx + dist * math.cos(ang), cy + dist * 0.75 * math.sin(ang)
+        d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    for _ in range(rnd.randint(3, 5)):                                       # drips running down
+        x = cx + rnd.uniform(-75, 75)
+        width = rnd.uniform(8, 15)
+        end = rnd.uniform(cy + 110, h - 24)
+        d.rounded_rectangle((x - width / 2, cy, x + width / 2, end), radius=int(width / 2), fill=255)
+        d.ellipse((x - width * 0.8, end - width * 0.8, x + width * 0.8, end + width * 0.8), fill=255)
+    blob = blob.filter(ImageFilter.GaussianBlur(2)).point(lambda v: 255 if v > 110 else 0)
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out.paste(Image.new("RGBA", (w, h), colour + (235,)), (0, 0), blob)
+    shine = Image.new("L", (w, h), 0)                                        # a wet highlight
+    ImageDraw.Draw(shine).ellipse((cx - 60, cy - 48, cx + 10, cy - 18), fill=70)
+    out.paste(Image.new("RGBA", (w, h), (255, 255, 255, 255)), (0, 0), shine.filter(ImageFilter.GaussianBlur(8)))
+    flat = src.resize((130, 64))                                             # the thing itself, squashed flat
+    flat.putalpha(flat.getchannel("A").point(lambda v: v * 6 // 10))        # and half sunk into the mess
+    out.alpha_composite(flat, (cx - 65, cy - 28))
+    buf = io.BytesIO()
+    out.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+def _pixels(img):
+    """(r, g, b, a) of every pixel of RGBA ``img`` (getdata is deprecated in newer Pillow)."""
+    raw = img.tobytes()
+    return (tuple(raw[i:i + 4]) for i in range(0, len(raw), 4))
+
+
+def _main_colour(img) -> tuple[int, int, int]:
+    """The most common clearly visible colour of ``img`` (RGBA), a bit darker so it reads as wet."""
+    small = img.resize((32, 32))
+    counts: dict[tuple[int, int, int], int] = {}
+    for r, g, b, a in _pixels(small):
+        if a < 160 or max(r, g, b) < 30 or min(r, g, b) > 235:              # skip see-through, black, white
+            continue
+        key = (r // 32 * 32 + 16, g // 32 * 32 + 16, b // 32 * 32 + 16)
+        counts[key] = counts.get(key, 0) + 1
+    if not counts:
+        return (200, 40, 40)
+    r, g, b = max(counts, key=counts.get)
+    return (int(r * 0.85), int(g * 0.85), int(b * 0.85))
+

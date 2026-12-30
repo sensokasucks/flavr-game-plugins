@@ -85,6 +85,10 @@ EFFECT_VALUES: dict[str, dict[str, str]] = {
 }
 STICK_ACTIVE_MAX = 30       # pictures / items stuck on the model at once; older ones come off first
 RAIN_MAX = 20               # items falling at once from one step
+ARC_HEIGHT = 0.35           # how far above the start / head a lob's high point is (VTS scene units, -1..1)
+ARC_SECONDS = 0.22          # each half of a lob (up, then down onto the head)
+SMEAR_DISTANCE = 0.22       # how far a splat slides down the model before it's gone (scene units)
+FADE_STEPS = 6              # opacity steps of a splat's fade-out
 
 
 @dataclass
@@ -400,13 +404,20 @@ class Actions:
     def _picture_loader(self, *, url: str = "", emoji: str = "") -> Callable[..., Awaitable[str]]:
         """A loader for a picture that isn't a VTS item (pictures.py). Needs the "load custom images"
         permission; VTS keeps each picture under its own name until it restarts, so the bytes are sent
-        once per connection and later loads use that name."""
+        once per connection and later loads use that name. The loader carries ``.splat``: a loader of
+        the same picture's splat (pictures.Pictures.get_splat), used by _splat on contact."""
+        load = self._custom_loader(lambda: self.pictures.get(url=url, emoji=emoji))
+        load.splat = self._custom_loader(lambda: self.pictures.get_splat(url=url, emoji=emoji))
+        return load
+
+    def _custom_loader(self, fetch: Callable[[], Awaitable[tuple[bytes, str]]]) -> Callable[..., Awaitable[str]]:
+        """Loader (x, y, size, rotation, fade) -> VTS instance id of the picture ``fetch`` gives."""
         async def load(x, y, size, rotation, fade):
             if self.pictures is None:
                 raise ValueError("pictures aren't available")
             if not self.pictures_allowed():
                 raise ValueError("VTube Studio hasn't allowed pictures yet (press Allow pictures on the VTube Studio page)")
-            data, kind = await self.pictures.get(url=url, emoji=emoji)
+            data, kind = await fetch()
             name = vts_name(data, kind)
             if self._vts_files_conn != self.client.connection_number:
                 self._vts_files.clear()
@@ -469,6 +480,9 @@ class Actions:
             return
         if place == "stick":
             await self._stick(loader, size, seconds, parts or [])
+            return
+        if place == "splat":
+            await self._splat(loader, getattr(loader, "splat", None), size, seconds)
             return
         if place == "center":
             x, y = 0.0, 0.0
@@ -539,22 +553,33 @@ class Actions:
         return (max(-0.9, min(0.9, target["positionX"])), max(-0.6, min(0.8, target["positionY"] + 0.25)))
 
     async def _fly_in(self, loader, size: float) -> tuple[str, float, float, float]:
-        """Load the thing off-screen on a random side and fly it at the head. (id, x, y, side)."""
+        """Load the thing off-screen on a random side and lob it at the head in an arc (up to a high
+        point halfway, then down onto the head, spinning; two ItemMoveRequests of ARC_SECONDS each,
+        because VTS only moves items in straight lines). (id, x, y, side)."""
         tx, ty = await self._head()
         side = random.choice((-1.0, 1.0))
-        iid = await loader(side * 1.3, ty + random.uniform(-0.2, 0.3), size, 0, 0)
+        sx, sy = side * 1.3, ty + random.uniform(-0.25, 0.05)
+        iid = await loader(sx, sy, size, 0, 0)
         if not iid:
             return "", tx, ty, side
         tx += random.uniform(-0.08, 0.08)
         ty += random.uniform(-0.06, 0.06)
-        await self.client.request("ItemMoveRequest", {"itemsToMove": [{
-            "itemInstanceID": iid, "timeInSeconds": 0.35, "fadeMode": "easeIn",
-            "positionX": tx, "positionY": ty, "size": -1000, "rotation": side * -180,
-            "order": -1000, "setFlip": False, "flip": False, "userCanStop": False}]})
-        await asyncio.sleep(0.35)
+        top = max(sy, ty) + ARC_HEIGHT                       # the high point of the lob
+        await self._move(iid, (sx + tx) / 2, min(top, 0.95), side * -200, ARC_SECONDS, "easeOut")
+        await asyncio.sleep(ARC_SECONDS)
+        await self._move(iid, tx, ty, side * -400, ARC_SECONDS, "easeIn")
+        await asyncio.sleep(ARC_SECONDS)
         self._hit()
         self._later(self.run_move("shake"))                       # the hit
         return iid, tx, ty, side
+
+    async def _move(self, iid: str, x: float, y: float, rotation: float, seconds: float, fade: str) -> None:
+        """One ItemMoveRequest of item ``iid`` to x / y (VTS's -1..1 scene units) turned to ``rotation``
+        degrees over ``seconds``; size and order stay (-1000 = keep). ``fade``: linear / easeIn / easeOut ..."""
+        await self.client.request("ItemMoveRequest", {"itemsToMove": [{
+            "itemInstanceID": iid, "timeInSeconds": seconds, "fadeMode": fade,
+            "positionX": x, "positionY": y, "size": -1000, "rotation": rotation,
+            "order": -1000, "setFlip": False, "flip": False, "userCanStop": False}]})
 
     async def _throw(self, loader, size: float) -> None:
         """Fly in from a random side to the model's head, a little shake, then fall off the bottom."""
@@ -570,6 +595,43 @@ class Actions:
             await asyncio.sleep(1.1)
             await self._unload(iid)
         self._later(fall())
+
+    async def _splat(self, loader, splat_loader, size: float, seconds: float) -> None:
+        """Lob it at the head, and on contact swap it for its splat (pictures.splat_picture: a blob in
+        its own colour with drips), which slides slowly down the model and fades out
+        (ItemAnimationControlRequest opacity) over ``seconds``. Items from VTS's Items folder have no
+        splat picture (``splat_loader`` None): they're thrown as usual."""
+        iid, tx, ty, _ = await self._fly_in(loader, size)
+        if not iid:
+            return
+        if splat_loader is None:
+            await self._unload(iid)
+            return
+        try:
+            sid = await splat_loader(tx, ty, size * 1.5, random.uniform(-15, 15), 0)
+        except (VTSError, ValueError) as exc:
+            log.info("VTube Studio: no splat: %s", exc)
+            sid = ""
+        await self._unload(iid)
+        if not sid:
+            return
+
+        async def smear():
+            hold = min(1.0, seconds * 0.25)                    # it sticks for a moment first
+            await asyncio.sleep(hold)
+            slide = max(0.5, seconds - hold)
+            await self._move(sid, tx + random.uniform(-0.03, 0.03), ty - SMEAR_DISTANCE, -1000, slide, "linear")
+            for n in range(1, FADE_STEPS + 1):                 # fades during the second half of the slide
+                await asyncio.sleep(slide / 2 / FADE_STEPS if n > 1 else slide / 2)
+                try:
+                    await self.client.request("ItemAnimationControlRequest", {
+                        "itemInstanceID": sid, "framerate": -1, "frame": -1, "brightness": -1,
+                        "opacity": round(1 - n / FADE_STEPS, 2), "setAutoStopFrames": False, "autoStopFrames": [],
+                        "setAnimationPlayState": False, "animationPlayState": False})
+                except VTSError:
+                    break                                      # older VTS: it just goes at the end
+            await self._unload(sid)
+        self._later(smear())
 
     async def _stick(self, loader, size: float, seconds: float, parts: list[str]) -> None:
         """Fly in and stay stuck on the model (ItemPinRequest, a random spot of a random part, or of a
@@ -640,7 +702,9 @@ class Actions:
                 return False
             impact = str(params.get("impact") or "splat")
             for i in range(count):
-                if impact in ("splat", "stick"):
+                if impact == "splat":                      # Sen 2026-12-30: lob, splat, smear down, fade
+                    await self._splat(loader, getattr(loader, "splat", None), size, _f(params.get("stick_sec"), 4, 1, 60))
+                elif impact == "stick":
                     await self._stick(loader, size, _f(params.get("stick_sec"), 6, 1, 60), [])
                 else:
                     await self._throw(loader, size)
